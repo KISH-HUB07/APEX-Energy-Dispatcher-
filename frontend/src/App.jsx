@@ -7,40 +7,26 @@ import {
 import { apexApi } from "./api";
 import { SCENARIOS, generateScadaReading, seedInitialHistory } from "./telemetrySim";
 
-// ─── CONSTANTS ───────────────────────────────────────────────────────────────
 const WINDOW_SIZE   = 36;
-const MAX_SERIES    = 60;
+const MAX_SERIES    = 40;
 const POLL_INTERVAL = 4000;
 
-const C = {
-  cyan:   "#00d4ff",
-  green:  "#00e5a0",
-  amber:  "#ffb800",
-  red:    "#ff3b5c",
-  violet: "#a78bfa",
-  blue:   "#3b82f6",
-  muted:  "#4f5d6e",
-  text:   "#e8edf5",
-  sub:    "#8b96a8",
-};
-
 const TABS = [
-  { id: "telemetry",   code: "01", label: "TELEMETRY & DISPATCH",  icon: "⚡" },
-  { id: "stochastic",  code: "02", label: "KALMAN & SENSOR HEALTH", icon: "〜" },
-  { id: "pareto",      code: "03", label: "CARBON DIAL & PARETO",  icon: "◈" },
-  { id: "audit",       code: "04", label: "AUDIT & CALIBRATION",   icon: "▣" },
+  { id: "control",   label: "Control Center",    icon: "grid" },
+  { id: "load",      label: "Load Intelligence", icon: "bolt" },
+  { id: "sensors",   label: "Sensor Network",    icon: "network" },
+  { id: "esg",       label: "ESG Analytics",     icon: "leaf" },
+  { id: "history",   label: "Incident History",  icon: "pulse" },
 ];
 
-// ─── FORMATTERS ──────────────────────────────────────────────────────────────
-const fmtMW    = (n) => (n == null || Number.isNaN(Number(n))) ? "—" : `${Number(n).toFixed(1)}`;
+const fmtMW    = (n) => (n == null || Number.isNaN(Number(n))) ? "—" : Number(n).toFixed(1);
 const fmtNum   = (n, d = 1) => (n == null || Number.isNaN(Number(n))) ? "—" : Number(n).toFixed(d);
-const fmtPct   = (n) => (n == null || Number.isNaN(Number(n))) ? "—" : `${(Number(n) * 100).toFixed(0)}%`;
-const fmtMoney = (n) => (n == null || Number.isNaN(Number(n))) ? "—" : `$${Number(n).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+const fmtMoney = (n) => (n == null || Number.isNaN(Number(n))) ? "$0" : `$${Math.round(Number(n)).toLocaleString("en-US")}`;
 const fmtTime  = (ts) => {
   try {
-    return new Date(ts).toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    return new Date(ts).toLocaleTimeString("en-GB", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
   } catch {
-    return "—";
+    return "00:00:00";
   }
 };
 
@@ -49,171 +35,165 @@ function stripMeta(reading) {
   return payload;
 }
 
-// ─── TOOLTIP ─────────────────────────────────────────────────────────────────
-function ApexTooltip({ active, payload, label, unit = "" }) {
+// ─── SVG ICONS ────────────────────────────────────────────────────────────────
+function NavIcon({ name, className = "w-4 h-4" }) {
+  switch (name) {
+    case "grid":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      );
+    case "bolt":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case "network":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <rect x="9" y="3" width="6" height="4" rx="1" />
+          <rect x="3" y="17" width="6" height="4" rx="1" />
+          <rect x="15" y="17" width="6" height="4" rx="1" />
+          <path d="M12 7v5M6 17v-3a2 2 0 012-2h8a2 2 0 012 2v3" />
+        </svg>
+      );
+    case "leaf":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M11 20A7 7 0 014 13C4 6 11 3 20 3c0 9-3 17-9 17z" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M4 20l8-8" strokeLinecap="round" />
+        </svg>
+      );
+    case "pulse":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M3 12h4l3-7 4 14 3-7h4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case "shield":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M12 3l7 3v6c0 4.5-3 8-7 9-4-1-7-4.5-7-9V6l7-3z" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case "alert":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+          <line x1="12" y1="9" x2="12" y2="13" strokeLinecap="round" />
+          <circle cx="12" cy="17" r="0.8" fill="currentColor" />
+        </svg>
+      );
+    case "settings":
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
+        </svg>
+      );
+    default:
+      return null;
+  }
+}
+
+// ─── CIRCULAR DONUT GAUGES ────────────────────────────────────────────────────
+function SelectedPlanRing({ selectedMw, targetMw }) {
+  const size = 132;
+  const stroke = 10;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const ratio = targetMw > 0 ? Math.min(1, selectedMw / targetMw) : 1;
+  const dashOffset = circ * (1 - ratio);
+
+  return (
+    <div className="relative flex items-center justify-center shrink-0" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#132529" strokeWidth={stroke} />
+        <circle
+          cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#2dd4a0" strokeWidth={stroke}
+          strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={dashOffset}
+          style={{ transition: "stroke-dashoffset 0.5s ease" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <div className="flex items-baseline gap-1">
+          <span className="font-mono-num text-[28px] font-bold text-[#e6f0f2] leading-none">
+            {Math.round(selectedMw)}
+          </span>
+          <span className="text-[11px] font-medium text-[#8ba3a7]">MW</span>
+        </div>
+        <span className="micro-label mt-1" style={{ fontSize: 9 }}>DISPATCHED</span>
+      </div>
+    </div>
+  );
+}
+
+function SensorHealthDonut({ confPct, healthyCount, faultedCount }) {
+  const size = 128;
+  const stroke = 11;
+  const r = (size - stroke) / 2;
+  const circ = 2 * Math.PI * r;
+  const total = Math.max(1, healthyCount + faultedCount);
+  const hLen = (healthyCount / total) * circ;
+  const fLen = (faultedCount / total) * circ;
+
+  return (
+    <div className="relative flex items-center justify-center shrink-0" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#132529" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#2dd4a0" strokeWidth={stroke} strokeDasharray={`${hLen} ${circ}`} strokeDashoffset={0} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#ef4444" strokeWidth={stroke} strokeDasharray={`${fLen} ${circ}`} strokeDashoffset={-hLen} />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="font-mono-num text-[20px] font-bold text-[#e6f0f2] leading-none">
+          {confPct.toFixed(0)}%
+        </span>
+        <span className="micro-label mt-1" style={{ fontSize: 9, color: confPct >= 80 ? "#2dd4a0" : "#f5a623" }}>
+          {confPct >= 80 ? "HEALTHY" : "DEGRADED"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function ChartTooltip({ active, payload, label, unit = "MW" }) {
   if (!active || !payload?.length) return null;
   return (
-    <div style={{ background: "rgba(9,13,23,0.97)", border: "1px solid rgba(0,212,255,0.25)", borderRadius: 6, padding: "8px 12px", backdropFilter: "blur(16px)" }}>
-      <div style={{ fontFamily: "JetBrains Mono", fontSize: 9, color: C.muted, letterSpacing: "0.12em", marginBottom: 6 }}>{label}</div>
+    <div className="rounded-md border border-[#1e3338] bg-[#091113]/95 px-3 py-2 shadow-xl backdrop-blur">
+      <div className="micro-label mb-1">{label}</div>
       {payload.map((p, i) => (
-        <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
-          <span style={{ width: 8, height: 2, background: p.color || C.cyan, display: "inline-block" }} />
-          <span style={{ fontFamily: "JetBrains Mono", fontSize: 11, color: p.color || C.text }}>{fmtNum(p.value, 1)}</span>
-          <span style={{ fontFamily: "JetBrains Mono", fontSize: 9, color: C.muted }}>{p.name || unit}</span>
+        <div key={i} className="flex items-center gap-2 text-xs font-mono-num">
+          <span className="h-2 w-2 rounded-full" style={{ background: p.color }} />
+          <span className="text-[#8ba3a7]">{p.name}:</span>
+          <span className="font-semibold text-[#e6f0f2]">{fmtNum(p.value, 1)} {unit}</span>
         </div>
       ))}
     </div>
   );
 }
 
-// ─── FRAME CARD ───────────────────────────────────────────────────────────────
-function FrameCard({ children, accent = C.cyan, title, badge, action, className = "", style = {}, noPad = false }) {
-  return (
-    <div className={`card corner-tl corner-br ${className}`} style={{ "--accent-color": accent, ...style }}>
-      <div className="card-accent-top" />
-      {title && (
-        <div className="card-header">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className="uppercase-label">{title}</span>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            {badge}
-            {action}
-          </div>
-        </div>
-      )}
-      <div style={noPad ? {} : { padding: "12px 14px" }}>{children}</div>
-    </div>
-  );
-}
-
-// ─── KPI CARD ─────────────────────────────────────────────────────────────────
-function KpiCard({ label, value, unit, sub, accent = C.cyan, trend }) {
-  return (
-    <div className="card card-accent-left" style={{ "--accent-color": accent, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 4 }}>
-      <span className="uppercase-label" style={{ marginBottom: 2 }}>{label}</span>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-        <span className="kpi-value" style={{ color: accent }}>{value}</span>
-        <span className="kpi-unit">{unit}</span>
-      </div>
-      {sub && <span style={{ fontFamily: "JetBrains Mono", fontSize: 10, color: C.muted }}>{sub}</span>}
-      {trend && trend.length > 1 && (
-        <div style={{ marginTop: 4 }}>
-          <ResponsiveContainer width="100%" height={24}>
-            <LineChart data={trend}>
-              <Line type="monotone" dataKey="v" stroke={accent} strokeWidth={1.5} dot={false} isAnimationActive={false} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── STATUS PILL ─────────────────────────────────────────────────────────────
-function Pill({ label, state = "ok" }) {
-  const cls = { ok: "pill-ok", warn: "pill-warn", crit: "pill-crit", info: "pill-info", idle: "pill-idle" }[state] || "pill-idle";
-  const dot = { ok: C.green, warn: C.amber, crit: C.red, info: C.blue, idle: C.muted }[state] || C.muted;
-  return (
-    <span className={`pill ${cls}`}>
-      <span className="pill-dot" style={{ background: dot }} />
-      {label}
-    </span>
-  );
-}
-
-// ─── PROGRESS ALLOCATION BAR ──────────────────────────────────────────────────
-function AllocationBar({ label, sublabel, value, max, color }) {
-  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
-  return (
-    <div style={{ marginBottom: 9 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
-        <span style={{ fontFamily: "JetBrains Mono", fontSize: 10, color: C.sub }}>
-          {label} {sublabel && <span style={{ color: C.muted, fontSize: 9 }}>({sublabel})</span>}
-        </span>
-        <span style={{ fontFamily: "JetBrains Mono", fontSize: 10, color: value > 0 ? color : C.muted }}>
-          {fmtMW(value)} <span style={{ color: C.muted }}>MW</span>
-        </span>
-      </div>
-      <div className="progress-bar">
-        <div className="progress-fill" style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${color}80, ${color})` }} />
-      </div>
-    </div>
-  );
-}
-
-// ─── CONFIDENCE ARC GAUGE ─────────────────────────────────────────────────────
-function ArcGauge({ value, label, color = C.cyan, size = 86 }) {
-  const r = 32, cx = 45, cy = 48;
-  const circumference = Math.PI * r;
-  const pct = Math.max(0, Math.min(1, value));
-  const offset = circumference * (1 - pct);
-  const startAngle = -180, endAngle = 0;
-  const toXY = (angle) => {
-    const rad = (angle * Math.PI) / 180;
-    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-  };
-  const s = toXY(startAngle), e = toXY(endAngle);
-  const pathD = `M ${s.x} ${s.y} A ${r} ${r} 0 0 1 ${e.x} ${e.y}`;
-  const valAngle = startAngle + (endAngle - startAngle) * pct;
-  const v = toXY(valAngle);
-  return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-      <svg width={size} height={size * 0.65} viewBox="0 0 90 55">
-        <path d={pathD} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth={8} strokeLinecap="round" />
-        <path d={pathD} fill="none" stroke={color} strokeWidth={8} strokeLinecap="round"
-          strokeDasharray={`${circumference} ${circumference}`}
-          strokeDashoffset={offset}
-          style={{ transition: "stroke-dashoffset 0.5s cubic-bezier(0.4,0,0.2,1)", filter: `drop-shadow(0 0 6px ${color}60)` }}
-        />
-        <circle cx={v.x} cy={v.y} r={3} fill={color} style={{ filter: `drop-shadow(0 0 4px ${color})` }} />
-        <text x={cx} y={cy - 2} textAnchor="middle" fill={color} fontFamily="Rajdhani,sans-serif" fontSize={16} fontWeight={700}>{Math.round(pct * 100)}%</text>
-      </svg>
-      <span className="uppercase-label">{label}</span>
-    </div>
-  );
-}
-
-// ─── RATIONALE BUILDER ────────────────────────────────────────────────────────
-function buildRationale(res) {
-  if (!res) return "Awaiting first backend LSTM + MILP dispatch cycle...";
-  const { forecast, decision, sensor_confidence, estimated_state, latency_ms } = res;
-  const parts = [];
-  parts.push(
-    `15m Forecast [${forecast.source.toUpperCase()}, ${forecast.seq_len}T]: P50=${fmtMW(forecast.p50_mw)} MW, P90_cal=${fmtMW(forecast.p90_cal_mw)} MW (Kalman deficit=${fmtMW(estimated_state.deficit_mw)} MW).`
-  );
-  const actions = [];
-  if (decision.hvac_shed) actions.push("HVAC shed (20 MW)");
-  if (decision.pump_shed) actions.push("Pump shed (30 MW)");
-  if (decision.rolling_full_shed) actions.push("Rolling mill full shed (40 MW)");
-  else if (decision.rolling_partial_mw > 0) actions.push(`Rolling mill curtailed (${fmtMW(decision.rolling_partial_mw)} MW)`);
-  if (decision.diesel_mw > 0) actions.push(`Diesel genset (${fmtMW(decision.diesel_mw)} MW)`);
-
-  if (actions.length) {
-    parts.push(
-      `MILP solved [${decision.solver_status}] in ${latency_ms}ms (solver ${decision.solve_time_ms}ms, Phase ${decision.phase}): ${actions.join(" + ")}. Saves ${fmtMoney(decision.savings_hr)}/hr (${fmtNum(decision.savings_pct, 1)}%) vs. naive diesel.`
-    );
-  } else {
-    parts.push(`Solved in ${latency_ms}ms: zero deficit — all plant tiers nominal.`);
-  }
-  if (sensor_confidence < 0.8) {
-    parts.push(`LOW SENSOR CONFIDENCE (${fmtPct(sensor_confidence)}): β raised to ${fmtNum(decision.beta_used, 2)} and decision flagged for human operator review.`);
-  }
-  return parts.join(" ");
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
-// ─── MAIN APP ─────────────────────────────────────────────────────────────────
+// ─── MAIN APPLICATION ─────────────────────────────────────────────────────────
 // ─────────────────────────────────────────────────────────────────────────────
 export default function App() {
-  const [tab, setTab]               = useState("telemetry");
-  const [scenarioId, setScenarioId] = useState("normal");
-  const [beta, setBeta]             = useState(1.0);
-  const [elapsedMin, setElapsedMin] = useState(5.0);
-  const [sensorFaults, setSensorFaults] = useState({ load: false, renewable: false, grid: false });
-  const [humanAckId, setHumanAckId] = useState(null);
+  const [activeTab, setActiveTab]             = useState("control");
+  const [scenarioId, setScenarioId]           = useState("res_drop");
+  const [automated, setAutomated]             = useState(true);
+  const [beta, setBeta]                       = useState(1.2);
+  const [elapsedMin, setElapsedMin]           = useState(0.0);
+  const [overrideDeficit, setOverrideDeficit] = useState("");
+  const [sensorFaults, setSensorFaults]       = useState({ load: false, renewable: false, grid: false });
+  const [humanAckId, setHumanAckId]           = useState(null);
+  const [facilityMenuOpen, setFacilityMenuOpen] = useState(false);
 
   const [health, setHealth]         = useState(null);
+  const [statusInfo, setStatusInfo] = useState(null);
   const [dispatch, setDispatch]     = useState(null);
   const [series, setSeries]         = useState([]);
   const [paretoData, setParetoData] = useState([]);
@@ -223,44 +203,72 @@ export default function App() {
   const [feedbackDeficit, setFeedbackDeficit] = useState(90);
   const [feedbackContext, setFeedbackContext] = useState("");
   const [feedbackMsg, setFeedbackMsg] = useState("");
-  const [loading, setLoading]       = useState(false);
   const [ticks, setTicks]           = useState(0);
-  const [kalmanHistory, setKalmanHistory] = useState([]);
-  const [alerts, setAlerts]         = useState([]);
   const [now, setNow]               = useState(new Date());
+  const [incidents, setIncidents]   = useState([]);
 
   const stepRef    = useRef(WINDOW_SIZE);
-  const historyRef = useRef(seedInitialHistory(WINDOW_SIZE, "normal"));
+  const historyRef = useRef(seedInitialHistory(WINDOW_SIZE, "res_drop"));
   const seriesRef  = useRef([]);
 
-  // Clock
+  // Seed initial chart series from initial 36-step history
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
+    const initialPts = historyRef.current.slice(-20).map((r) => ({
+      t: fmtTime(r.timestamp).slice(0, 5),
+      demand: r.load_mw,
+      supply: r.res_output_mw + r.grid_supply_mw,
+      p50: Math.max(0, r.load_mw - (r.res_output_mw + r.grid_supply_mw)),
+      p90: Math.max(0, r.load_mw - (r.res_output_mw + r.grid_supply_mw)) * 1.03,
+      pv: r._meta?.solar_mw ?? 0,
+      wind: r._meta?.wind_mw ?? 0,
+      grid: r.grid_supply_mw,
+      deficit: Math.max(0, r.load_mw - r.res_output_mw - r.grid_supply_mw),
+    }));
+    seriesRef.current = initialPts;
+    setSeries(initialPts);
+  }, []);
+
+  // Clock + real-time diesel ramp progression when deficit is active
+  useEffect(() => {
+    const id = setInterval(() => {
+      setNow(new Date());
+      setElapsedMin((prev) => {
+        const latestR = historyRef.current[historyRef.current.length - 1];
+        const rawDef = Math.max(0, (latestR?.load_mw ?? 0) - (latestR?.res_output_mw ?? 0) - (latestR?.grid_supply_mw ?? 0));
+        if (rawDef > 5) return Math.min(6.5, Number((prev + 1 / 60).toFixed(3)));
+        return 0.0;
+      });
+    }, 1000);
     return () => clearInterval(id);
   }, []);
 
-  // Health check
+  // Backend /health and /status polling
   useEffect(() => {
     apexApi.getHealth().then(setHealth).catch(() => setHealth({ status: "error" }));
+    apexApi.getStatus().then(setStatusInfo).catch(() => {});
   }, [ticks]);
 
-  // Pareto
+  // Pareto polling
   useEffect(() => {
-    if (tab !== "pareto") return;
-    apexApi.getPareto({ deficit_mw: paretoDeficit, elapsed_minutes: paretoElapsed, sensor_confidence: dispatch?.sensor_confidence ?? 1.0 })
+    if (activeTab !== "esg") return;
+    apexApi
+      .getPareto({
+        deficit_mw: paretoDeficit,
+        elapsed_minutes: paretoElapsed,
+        sensor_confidence: dispatch?.sensor_confidence ?? 1.0,
+      })
       .then((d) => setParetoData(d.pareto_points || []))
       .catch(() => {});
-  }, [tab, paretoDeficit, paretoElapsed, dispatch?.sensor_confidence]);
+  }, [activeTab, paretoDeficit, paretoElapsed, dispatch?.sensor_confidence]);
 
-  // Audit log
+  // Audit log polling
   useEffect(() => {
-    if (tab !== "audit") return;
-    apexApi.getAuditRecent(25).then((d) => setAuditLog(d.records || [])).catch(() => {});
-  }, [tab, ticks]);
+    if (activeTab !== "history") return;
+    apexApi.getAuditRecent(30).then((d) => setAuditLog(d.records || [])).catch(() => {});
+  }, [activeTab, ticks]);
 
-  // Main SCADA → dispatch polling loop
+  // Core SCADA -> FastAPI dispatch loop
   const poll = useCallback(async (advanceStep = true) => {
-    setLoading(true);
     let reading;
     if (advanceStep) {
       stepRef.current += 1;
@@ -277,728 +285,1191 @@ export default function App() {
     }
 
     const windowPayload = historyRef.current.slice(-WINDOW_SIZE).map(stripMeta);
+    const manualOverride = !automated && overrideDeficit !== "" && !Number.isNaN(Number(overrideDeficit))
+      ? Math.max(0, Number(overrideDeficit))
+      : null;
 
     try {
       const res = await apexApi.postDispatch({
         history: windowPayload,
         beta,
         elapsed_incident_minutes: elapsedMin,
+        override_deficit_mw: manualOverride,
       });
       setDispatch(res);
 
-      const rawDeficit = Math.max(0, reading.load_mw - reading.res_output_mw - reading.grid_supply_mw);
+      const supply = reading.res_output_mw + reading.grid_supply_mw;
+      const deficit = Math.max(0, reading.load_mw - supply);
       const pt = {
-        t:        fmtTime(reading.timestamp),
-        load:     reading.load_mw,
-        supply:   reading.res_output_mw + reading.grid_supply_mw,
-        deficit:  rawDeficit,
-        p50:      res.forecast?.p50_mw,
-        p90:      res.forecast?.p90_cal_mw,
-        kalmEst:  res.estimated_state?.deficit_mw,
-        conf:     res.sensor_confidence * 100,
-        diesel:   res.decision?.diesel_mw ?? 0,
-        pv:       reading._meta?.solar_mw ?? 0,
-        wind:     reading._meta?.wind_mw ?? 0,
-        grid:     reading.grid_supply_mw,
+        t: fmtTime(reading.timestamp).slice(0, 5),
+        demand: reading.load_mw,
+        supply,
+        p50: res.forecast?.p50_mw ?? deficit,
+        p90: res.forecast?.p90_cal_mw ?? deficit,
+        pv: reading._meta?.solar_mw ?? 0,
+        wind: reading._meta?.wind_mw ?? 0,
+        grid: reading.grid_supply_mw,
+        deficit,
+        kalmanDeficit: res.estimated_state?.deficit_mw ?? deficit,
+        conf: res.sensor_confidence * 100,
       };
+
       if (advanceStep) {
         seriesRef.current = [...seriesRef.current.slice(-(MAX_SERIES - 1)), pt];
         setSeries([...seriesRef.current]);
-        setKalmanHistory((h) => [
-          ...h.slice(-(MAX_SERIES - 1)),
-          {
-            t:        pt.t,
-            rawDef:   rawDeficit,
-            kalmDef:  res.estimated_state?.deficit_mw ?? 0,
-            covTrace: res.estimated_state?.state_cov_trace ?? 0,
-            conf:     res.sensor_confidence * 100,
-          },
-        ]);
       }
 
+      const tsLabel = fmtTime(new Date().toISOString());
       if (res.sensor_confidence < 0.8) {
-        setAlerts((a) => [{
-          id: Date.now(),
-          sev: "crit",
-          msg: `Sensor fault — confidence ${fmtPct(res.sensor_confidence)}. Escalated to human review.`,
-          ts: fmtTime(reading.timestamp),
-        }, ...a.slice(0, 14)]);
-      } else if (res.decision?.diesel_mw > 0 || res.decision?.rolling_partial_mw > 0 || res.decision?.rolling_full_shed) {
-        setAlerts((a) => [{
-          id: Date.now(),
-          sev: "warn",
-          msg: `Gap ${fmtMW(res.forecast?.p90_cal_mw)} MW covered in ${res.latency_ms}ms (Diesel ${fmtMW(res.decision.diesel_mw)} MW, Save ${fmtNum(res.decision.savings_pct, 0)}%)`,
-          ts: fmtTime(reading.timestamp),
-        }, ...a.slice(0, 14)]);
+        setIncidents((prev) => [
+          {
+            id: Date.now(),
+            ts: tsLabel,
+            msg: `Low sensor confidence (${Math.round(res.sensor_confidence * 100)}%) — adaptive β=${res.decision?.beta_used?.toFixed(2)}, human review required`,
+            tag: "ALERT",
+            tone: "amber",
+          },
+          ...prev.slice(0, 14),
+        ]);
+      } else if (res.decision?.power_covered_mw > 0) {
+        setIncidents((prev) => [
+          {
+            id: Date.now(),
+            ts: tsLabel,
+            msg: `Phase ${res.decision.phase}: ${fmtMW(res.decision.power_covered_mw)} MW covered in ${Math.round(res.latency_ms)} ms (Save ${fmtMoney(res.decision.savings_hr)}/hr)`,
+            tag: "PLAN",
+            tone: "mint",
+          },
+          ...prev.slice(0, 14),
+        ]);
+      } else {
+        setIncidents((prev) => [
+          {
+            id: Date.now(),
+            ts: tsLabel,
+            msg: `LSTM 15m forecast P90=${fmtMW(res.forecast?.p90_cal_mw)} MW — plant nominal`,
+            tag: "SYSTEM",
+            tone: "cyan",
+          },
+          ...prev.slice(0, 14),
+        ]);
       }
     } catch (e) {
-      setAlerts((a) => [{
-        id: Date.now(),
-        sev: "crit",
-        msg: `Dispatch error: ${e.message}`,
-        ts: fmtTime(reading.timestamp),
-      }, ...a.slice(0, 14)]);
+      setIncidents((prev) => [
+        { id: Date.now(), ts: fmtTime(new Date().toISOString()), msg: `Backend error: ${e.message}`, tag: "ALERT", tone: "amber" },
+        ...prev.slice(0, 14),
+      ]);
     }
-    setLoading(false);
     setTicks((t) => t + 1);
-  }, [scenarioId, beta, elapsedMin, sensorFaults]);
+  }, [scenarioId, beta, elapsedMin, sensorFaults, automated, overrideDeficit]);
 
   useEffect(() => {
     poll(true);
+    if (!automated) return undefined;
     const id = setInterval(() => poll(true), POLL_INTERVAL);
     return () => clearInterval(id);
-  }, [poll]);
+  }, [poll, automated]);
 
-  const handleScenarioChange = (nextId) => {
+  const switchScenario = (nextId) => {
     setScenarioId(nextId);
+    setFacilityMenuOpen(false);
+    setElapsedMin(nextId === "normal" ? 0.0 : 0.5);
     stepRef.current = WINDOW_SIZE;
-    historyRef.current = seedInitialHistory(WINDOW_SIZE, nextId);
-    seriesRef.current = [];
-    setSeries([]);
-    setKalmanHistory([]);
+    const seeded = seedInitialHistory(WINDOW_SIZE, nextId);
+    historyRef.current = seeded;
+    const pts = seeded.slice(-20).map((r) => ({
+      t: fmtTime(r.timestamp).slice(0, 5),
+      demand: r.load_mw,
+      supply: r.res_output_mw + r.grid_supply_mw,
+      p50: Math.max(0, r.load_mw - (r.res_output_mw + r.grid_supply_mw)),
+      p90: Math.max(0, r.load_mw - (r.res_output_mw + r.grid_supply_mw)) * 1.03,
+      pv: r._meta?.solar_mw ?? 0,
+      wind: r._meta?.wind_mw ?? 0,
+      grid: r.grid_supply_mw,
+      deficit: Math.max(0, r.load_mw - r.res_output_mw - r.grid_supply_mw),
+    }));
+    seriesRef.current = pts;
+    setSeries(pts);
   };
 
-  // ── Derived state ─────────────────────────────────────────────────────────
-  const latest        = historyRef.current[historyRef.current.length - 1];
-  const dec           = dispatch?.decision;
-  const forecast      = dispatch?.forecast;
-  const kState        = dispatch?.estimated_state;
-  const conf          = dispatch?.sensor_confidence ?? 1;
-  const needsHuman    = conf < 0.8 && humanAckId !== dispatch?.request_id;
-  const systemStatus  = conf < 0.6 ? "crit" : conf < 0.8 ? "warn" : "ok";
-  const dispatchPhase = dec?.phase ?? 0;
-  const rawShortfall  = Math.max(0, (latest?.load_mw ?? 0) - (latest?.res_output_mw ?? 0) - (latest?.grid_supply_mw ?? 0));
-  const shedTotalMW   = (dec?.hvac_shed ? 20 : 0) + (dec?.pump_shed ? 30 : 0) + (dec?.rolling_full_shed ? 40 : (dec?.rolling_partial_mw ?? 0));
+  // ── Derived Values (100% from real backend & SCADA state) ─────────────────
+  const latest         = historyRef.current[historyRef.current.length - 1];
+  const currentDemand  = latest?.load_mw ?? 0;
+  const availSupply    = (latest?.res_output_mw ?? 0) + (latest?.grid_supply_mw ?? 0);
+  const activeDeficit  = Math.max(0, currentDemand - availSupply);
+  const forecastDef    = dispatch?.forecast?.p90_cal_mw ?? activeDeficit;
+  const dec            = dispatch?.decision;
+  const kState         = dispatch?.estimated_state;
+  const conf           = dispatch?.sensor_confidence ?? 1.0;
+  const confPct        = conf * 100;
+  const needsHuman     = conf < 0.8 && humanAckId !== dispatch?.request_id;
+
+  const hvacMw         = dec?.hvac_shed ? 20 : 0;
+  const pumpMw         = dec?.pump_shed ? 30 : 0;
+  const rollingMw      = dec?.rolling_full_shed ? 40 : (dec?.rolling_partial_mw ?? 0);
+  const dieselMw       = dec?.diesel_mw ?? 0;
+  const selectedPlanMw = hvacMw + pumpMw + rollingMw + dieselMw;
+
+  // Real 3-channel SCADA health
+  const channels = [
+    { name: "Plant Load Channel",     ok: !sensorFaults.load,      raw: latest?.load_mw,        est: kState?.load_mw },
+    { name: "Solar / Wind Channel",   ok: !sensorFaults.renewable, raw: latest?.res_output_mw,  est: kState?.renewable_mw },
+    { name: "Grid Interconnect (350)", ok: !sensorFaults.grid,     raw: latest?.grid_supply_mw, est: kState?.grid_mw },
+  ];
+  const faultedCount   = channels.filter((c) => !c.ok).length;
+  const healthyCount   = channels.length - faultedCount;
+
+  const remainingSec   = Math.max(0, Math.round((3.0 - elapsedMin) * 60));
+  const countdownStr   = `${String(Math.floor(remainingSec / 60)).padStart(2, "0")}:${String(remainingSec % 60).padStart(2, "0")}`;
+
+  const avgDemand      = series.length ? series.reduce((a, b) => a + b.demand, 0) / series.length : currentDemand;
+  const demandDeltaPct = avgDemand > 0 ? ((currentDemand - avgDemand) / avgDemand) * 100 : 0;
   const activeScenario = SCENARIOS.find((s) => s.id === scenarioId) || SCENARIOS[0];
-  const kpiTrend      = useMemo(() => seriesRef.current.slice(-12).map((d) => ({ v: d.load })), [ticks]);
+  const dropMarkerT    = series.length > 4 ? series[series.length - 4]?.t : undefined;
+  const esgScore       = beta >= 2.5 ? "A+" : beta >= 1.5 ? "A" : beta >= 1.0 ? "A-" : "B+";
+  const carbonLabel    = beta < 0.9 ? "COST PRIORITY" : beta > 1.8 ? "CARBON PRIORITY" : "BALANCED";
+  const sparkData      = useMemo(() => series.slice(-10), [series]);
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // ─── RENDER ───────────────────────────────────────────────────────────────
-  // ─────────────────────────────────────────────────────────────────────────
   return (
-    <div className="app-shell">
-      {/* ── TOP NAV BAR ──────────────────────────────────────────────────── */}
-      <header className="app-header">
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 20px", height: 54 }}>
-          {/* Left: Brand & Status */}
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-              <div style={{
-                width: 32, height: 32, borderRadius: 6,
-                background: "linear-gradient(135deg, #00d4ff22, #7c3aed33)",
-                border: "1px solid rgba(0,212,255,0.35)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 15, filter: "drop-shadow(0 0 8px rgba(0,212,255,0.4))"
-              }}>⚡</div>
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontFamily: "Rajdhani, sans-serif", fontSize: 17, fontWeight: 700, color: "#e8edf5", letterSpacing: "0.08em" }}>APEX</span>
-                  <span style={{ fontFamily: "JetBrains Mono", fontSize: 9, color: C.cyan, background: "rgba(0,212,255,0.1)", border: "1px solid rgba(0,212,255,0.25)", padding: "1px 6px", borderRadius: 3 }}>
-                    15m FORECAST · ms DISPATCH
-                  </span>
-                </div>
-                <div style={{ fontFamily: "Inter", fontSize: 10, color: C.muted, marginTop: -1 }}>
-                  Least-cost &amp; least-CO₂ gap coverage during renewable dips
-                </div>
-              </div>
+    <div className="flex h-screen w-screen overflow-hidden bg-[#080f11] text-[#e6f0f2]">
+      {/* ═══════════════════════════════════════════════════════════════════
+          LEFT SIDEBAR
+      ═══════════════════════════════════════════════════════════════════ */}
+      <aside className="flex w-[224px] shrink-0 flex-col justify-between border-r border-[#162529] bg-[#0a1214]">
+        <div>
+          <div className="flex items-center gap-3 px-4 py-4 border-b border-[#162529]/60">
+            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#2dd4a0] text-[#080f11]">
+              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                <path d="M4 16l6-6 4 4 6-7" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M16 7h4v4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </div>
-
-            <div style={{ display: "flex", gap: 6, marginLeft: 4 }}>
-              <Pill label={health?.model_loaded ? "LSTM ONLINE" : "KALMAN ONLY"} state={health?.model_loaded ? "ok" : "warn"} />
-              <Pill label={conf < 0.8 ? "HUMAN REVIEW" : `CONF ${fmtPct(conf)}`} state={systemStatus} />
-              <Pill label={`PHASE ${dispatchPhase}`} state={dispatchPhase >= 3 ? "crit" : dispatchPhase >= 1 ? "warn" : "ok"} />
+            <div>
+              <div className="text-[15px] font-bold tracking-[0.14em] text-[#e6f0f2] leading-tight">APEX</div>
+              <div className="text-[9px] font-medium tracking-[0.18em] text-[#4d666b]">ENERGY INTELLIGENCE</div>
             </div>
           </div>
 
-          {/* Center: Live Macro Telemetry */}
-          <div style={{ display: "flex", gap: 22, alignItems: "center" }}>
-            {[
-              { label: "SHORTFALL",  val: fmtMW(rawShortfall), unit: "MW", color: rawShortfall > 15 ? C.amber : C.green },
-              { label: "P90 +15m",   val: fmtMW(forecast?.p90_cal_mw), unit: "MW", color: C.cyan },
-              { label: "COST / HR",  val: fmtMoney(dec?.total_cost_hr), unit: "", color: C.text },
-              { label: "CO₂ / HR",   val: fmtNum(dec?.co2_tonnes_hr, 2), unit: "t", color: C.green },
-              { label: "LATENCY",    val: fmtNum(dispatch?.latency_ms, 0), unit: "ms", color: C.violet },
-            ].map((k) => (
-              <div key={k.label} style={{ textAlign: "center" }}>
-                <div className="uppercase-label">{k.label}</div>
-                <div style={{ fontFamily: "Rajdhani", fontSize: 18, fontWeight: 700, color: k.color, lineHeight: 1.15 }}>
-                  {k.val} <span style={{ fontSize: 10, color: C.muted, fontFamily: "JetBrains Mono" }}>{k.unit}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Right: Clock & Scenario */}
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div style={{ textAlign: "right" }}>
-              <div className="uppercase-label">UTC CLOCK</div>
-              <div style={{ fontFamily: "JetBrains Mono", fontSize: 12, color: C.text, letterSpacing: "0.08em" }}>
-                {now.toUTCString().split(" ")[4]}
-              </div>
-            </div>
-            <select
-              value={scenarioId}
-              onChange={(e) => handleScenarioChange(e.target.value)}
-              title={activeScenario.desc}
-              style={{ background: "#0d1420", border: "1px solid rgba(0,212,255,0.25)", borderRadius: 5, color: "#e8edf5", fontFamily: "JetBrains Mono", fontSize: 10, padding: "5px 10px", cursor: "pointer", letterSpacing: "0.06em" }}
+          <div className="px-3 pt-4 pb-3 relative">
+            <div className="micro-label px-1 mb-2">ACTIVE SCENARIO</div>
+            <button
+              onClick={() => setFacilityMenuOpen((v) => !v)}
+              className="w-full apex-card px-3 py-2.5 flex items-center justify-between hover:border-[#2dd4a0]/40 transition-colors text-left"
             >
-              {SCENARIOS.map((s) => (
-                <option key={s.id} value={s.id}>{s.code} · {s.label}</option>
-              ))}
-            </select>
+              <div>
+                <div className="text-[13px] font-semibold text-[#e6f0f2]">Plant Alpha</div>
+                <div className="text-[11px] text-[#8ba3a7] mt-0.5 truncate">{activeScenario.label}</div>
+              </div>
+              <span className="text-[#4d666b] text-sm">›</span>
+            </button>
+
+            {facilityMenuOpen && (
+              <div className="absolute left-3 right-3 top-[92px] z-30 rounded-md border border-[#1e3338] bg-[#0d1719] p-1.5 shadow-2xl">
+                <div className="micro-label px-2 py-1">SCADA SCENARIO</div>
+                {SCENARIOS.map((sc) => (
+                  <button
+                    key={sc.id}
+                    onClick={() => switchScenario(sc.id)}
+                    className={`w-full text-left px-2.5 py-1.5 rounded text-xs transition-colors ${
+                      sc.id === scenarioId ? "bg-[#2dd4a0]/15 text-[#2dd4a0]" : "text-[#8ba3a7] hover:bg-[#132529]"
+                    }`}
+                  >
+                    <div className="font-medium">{sc.label}</div>
+                    <div className="text-[10px] text-[#4d666b] truncate">{sc.desc}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-2">
+            <div className="micro-label px-4 mb-2">OPERATIONS</div>
+            <nav className="flex flex-col gap-0.5">
+              {TABS.map((t) => {
+                const isActive = activeTab === t.id;
+                return (
+                  <button key={t.id} onClick={() => setActiveTab(t.id)} className={`nav-item ${isActive ? "active" : ""}`}>
+                    <span className="flex items-center gap-2.5">
+                      <NavIcon name={t.icon} className={`w-4 h-4 ${isActive ? "text-[#2dd4a0]" : "text-[#4d666b]"}`} />
+                      <span>{t.label}</span>
+                    </span>
+                    {t.id === "sensors" && faultedCount > 0 && (
+                      <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#ef4444]/20 px-1.5 text-[10px] font-semibold text-[#ef4444]">
+                        {faultedCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
         </div>
 
-        {/* ── TABS ─────────────────────────────────────────────────────── */}
-        <div style={{ display: "flex", borderTop: "1px solid rgba(255,255,255,0.05)", paddingLeft: 16 }}>
-          {TABS.map((t) => (
-            <button key={t.id} className={`nav-tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
-              <span style={{ opacity: 0.6 }}>{t.icon}</span>
-              <span className="nav-tab-num">{t.code}</span>
-              {t.label}
-            </button>
-          ))}
-          <div style={{ flex: 1 }} />
-          {loading && (
-            <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 16px", fontFamily: "JetBrains Mono", fontSize: 10, color: C.cyan }}>
-              <span style={{ animation: "pulse-dot 1s ease infinite" }}>◉</span> OPTIMIZING
+        <div className="p-3 flex flex-col gap-2.5 border-t border-[#162529]/70">
+          <div className="apex-card px-3 py-2.5">
+            <div className="flex items-center gap-2 text-[11px] text-[#8ba3a7]">
+              <span className={`h-2 w-2 rounded-full ${health?.model_loaded ? "bg-[#2dd4a0]" : "bg-[#f5a623]"}`} />
+              <span>{health?.model_loaded ? "LSTM + MILP Online" : "Kalman Fallback"}</span>
             </div>
-          )}
-        </div>
-      </header>
+            <div className="font-mono-num text-[11px] font-semibold text-[#2dd4a0] mt-1 pl-4">
+              {health?.predict_calls ?? 0} predictions
+            </div>
+          </div>
 
-      {/* ── TAB CONTENT ──────────────────────────────────────────────────── */}
-      <main className="app-content">
-        {/* ════════════════════════════════════════════════════════════════
-            TAB 01 — TELEMETRY & DISPATCH
-        ════════════════════════════════════════════════════════════════ */}
-        {tab === "telemetry" && (
-          <div className="tab-content">
-            {/* Human-in-the-loop Escalation Banner when sensors fail */}
-            {needsHuman && (
-              <div className="card" style={{ borderColor: C.red, background: "rgba(255,59,92,0.08)", padding: "10px 14px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <span style={{ fontSize: 18 }}>⚠️</span>
-                  <div>
-                    <div style={{ fontFamily: "JetBrains Mono", fontSize: 11, fontWeight: 600, color: C.red }}>
-                      LOW SENSOR CONFIDENCE ({fmtPct(conf)}) — ESCALATED TO HUMAN OPERATOR
-                    </div>
-                    <div style={{ fontFamily: "Inter", fontSize: 11, color: C.sub }}>
-                      Kalman filter isolated faulty telemetry and raised risk buffer (β={fmtNum(dec?.beta_used, 2)}). Review MILP mix before committing.
-                    </div>
-                  </div>
-                </div>
-                <button className="btn btn-danger" onClick={() => setHumanAckId(dispatch?.request_id)}>
-                  ✓ ACKNOWLEDGE &amp; APPROVE DISPATCH
+          <button
+            onClick={() => setActiveTab("settings")}
+            className={`flex items-center gap-2.5 px-2.5 py-2 rounded text-[12px] transition-colors ${
+              activeTab === "settings" ? "bg-[#2dd4a0]/10 text-[#2dd4a0]" : "text-[#8ba3a7] hover:text-[#e6f0f2]"
+            }`}
+          >
+            <NavIcon name="settings" className="w-4 h-4 text-[#4d666b]" />
+            <span>System Settings</span>
+          </button>
+
+          <div className="flex items-center justify-between px-2 pt-1 border-t border-[#162529]/60">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#132529] text-[11px] font-semibold text-[#8ba3a7]">
+                OP
+              </div>
+              <div>
+                <div className="text-[12px] font-medium text-[#e6f0f2] leading-tight">Plant Operator</div>
+                <div className="text-[10px] text-[#4d666b]">Simulated SCADA</div>
+              </div>
+            </div>
+            <span className="h-2 w-2 rounded-full bg-[#2dd4a0]" />
+          </div>
+        </div>
+      </aside>
+
+      {/* ═══════════════════════════════════════════════════════════════════
+          MAIN WORKSPACE
+      ═══════════════════════════════════════════════════════════════════ */}
+      <div className="flex flex-1 flex-col overflow-hidden">
+        {/* Top Bar */}
+        <header className="flex items-center justify-between border-b border-[#162529] bg-[#091113] px-6 py-2.5 shrink-0">
+          <div className="flex items-center gap-3">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#2dd4a0]">
+              <span className="h-2 w-2 rounded-full bg-[#2dd4a0] animate-pulse" />
+              LIVE OPERATIONS
+            </span>
+            <span className="text-[12px] text-[#8ba3a7]">Plant Alpha • 350 MW Grid Cap</span>
+          </div>
+
+          <div className="flex items-center gap-6">
+            <div className="text-right">
+              <div className="font-mono-num text-[12px] font-medium text-[#e6f0f2]">
+                {Math.round(latest?.irradiance_wm2 ?? 0)} W/m²
+              </div>
+              <div className="text-[10px] text-[#4d666b] font-mono-num">
+                Wind {fmtNum(latest?.wind_speed_ms ?? 0, 1)} m/s
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="font-mono-num text-[13px] font-semibold text-[#e6f0f2]">
+                {now.toLocaleTimeString("en-GB", { hour12: false })}
+              </div>
+              <div className="text-[10px] text-[#4d666b] font-mono-num">
+                {now.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase()} • LOCAL
+              </div>
+            </div>
+            <button
+              onClick={() => setActiveTab("history")}
+              className="relative flex h-8 w-8 items-center justify-center rounded-md border border-[#162529] bg-[#0d1719] text-[#8ba3a7] hover:text-[#e6f0f2]"
+            >
+              <NavIcon name="alert" className="w-4 h-4" />
+              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#ef4444] text-[9px] font-bold text-white">
+                {Math.min(9, incidents.length)}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        {/* Sub-header Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-2.5 border-b border-[#162529]/50 bg-[#080f11] shrink-0">
+          <span className="text-[12px] text-[#8ba3a7]">
+            15-min ahead dip forecast + millisecond Cost/CO₂ MILP dispatch
+          </span>
+          <div className="flex items-center gap-4">
+            {!automated && (
+              <div className="flex items-center gap-2">
+                <span className="micro-label">OVERRIDE DEFICIT (MW)</span>
+                <input
+                  type="number"
+                  placeholder="auto"
+                  value={overrideDeficit}
+                  onChange={(e) => setOverrideDeficit(e.target.value)}
+                  className="w-20 rounded border border-[#1e3338] bg-[#0d1719] px-2 py-1 font-mono-num text-xs text-[#e6f0f2]"
+                />
+                <button
+                  onClick={() => poll(false)}
+                  className="rounded bg-[#2dd4a0] px-2.5 py-1 text-[11px] font-semibold text-[#080f11]"
+                >
+                  Solve
                 </button>
               </div>
             )}
-
-            {/* Operator Control Strip: Carbon Dial (β), Diesel 3-min Ramp Timer, Sensor Fault Injection */}
-            <div className="card" style={{ padding: "10px 14px", display: "grid", gridTemplateColumns: "1.3fr 1.1fr 1.4fr auto", gap: 18, alignItems: "center" }}>
-              {/* Carbon Dial β */}
-              <div>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                  <span className="uppercase-label" style={{ color: C.green }}>CARBON DIAL (β WEIGHT)</span>
-                  <span style={{ fontFamily: "JetBrains Mono", fontSize: 11, color: C.green }}>
-                    β = {fmtNum(beta, 1)} <span style={{ color: C.muted, fontSize: 9 }}>(eff {fmtNum(dec?.beta_used ?? beta, 2)})</span>
-                  </span>
-                </div>
-                <input
-                  type="range" min={0.5} max={5.0} step={0.1} value={beta}
-                  onChange={(e) => setBeta(parseFloat(e.target.value))}
-                  className="apex-slider" style={{ "--slider-color": C.green }}
+            <div className="flex items-center gap-2.5">
+              <span className="micro-label">APEX AUTONOMY</span>
+              <span className={`text-[12px] font-semibold ${automated ? "text-[#2dd4a0]" : "text-[#f5a623]"}`}>
+                {automated ? "Automated" : "Manual Override"}
+              </span>
+              <button
+                onClick={() => setAutomated((v) => !v)}
+                className={`relative h-5 w-9 rounded-full transition-colors ${automated ? "bg-[#2dd4a0]/30 border border-[#2dd4a0]" : "bg-[#162529] border border-[#f5a623]"}`}
+              >
+                <span
+                  className={`absolute top-0.5 h-3.5 w-3.5 rounded-full transition-transform ${
+                    automated ? "translate-x-4 bg-[#2dd4a0]" : "translate-x-0.5 bg-[#f5a623]"
+                  }`}
                 />
-                <div style={{ display: "flex", justifyContent: "space-between", fontFamily: "JetBrains Mono", fontSize: 8, color: C.muted, marginTop: 2 }}>
-                  <span>0.5 · MIN COST</span>
-                  <span>2.5 · BALANCED</span>
-                  <span>5.0 · MIN CO₂</span>
-                </div>
-              </div>
-
-              {/* Diesel 3-min Ramp-up Timer */}
-              <div>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                  <span className="uppercase-label" style={{ color: C.amber }}>DIESEL RAMP WINDOW</span>
-                  <span style={{ fontFamily: "JetBrains Mono", fontSize: 11, color: elapsedMin < 3 ? C.amber : C.cyan }}>
-                    t = {fmtNum(elapsedMin, 1)} min {elapsedMin < 3 ? "(RAMPING)" : "(ONLINE)"}
-                  </span>
-                </div>
-                <input
-                  type="range" min={0} max={6} step={0.5} value={elapsedMin}
-                  onChange={(e) => setElapsedMin(parseFloat(e.target.value))}
-                  className="apex-slider" style={{ "--slider-color": C.amber }}
-                />
-                <div style={{ display: "flex", justifyContent: "space-between", fontFamily: "JetBrains Mono", fontSize: 8, color: C.muted, marginTop: 2 }}>
-                  <span>0m · SHED ONLY</span>
-                  <span>3m · DIESEL READY</span>
-                  <span>6m</span>
-                </div>
-              </div>
-
-              {/* Sensor Fault Injection */}
-              <div>
-                <div className="uppercase-label" style={{ marginBottom: 5 }}>SENSOR FAULT INJECTION (TEST FAILOVER)</div>
-                <div style={{ display: "flex", gap: 6 }}>
-                  {[
-                    { key: "load", label: "LOAD" },
-                    { key: "renewable", label: "SOLAR/WIND" },
-                    { key: "grid", label: "GRID" },
-                  ].map((s) => {
-                    const faulted = sensorFaults[s.key];
-                    return (
-                      <button
-                        key={s.key}
-                        className={`btn ${faulted ? "btn-danger" : "btn-ghost"}`}
-                        style={{ padding: "4px 9px", fontSize: 9 }}
-                        onClick={() => setSensorFaults((prev) => ({ ...prev, [s.key]: !prev[s.key] }))}
-                      >
-                        {faulted ? "✕ " : "● "}{s.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Manual Trigger */}
-              <button className="btn btn-primary" onClick={() => poll(false)}>
-                ⚡ RE-SOLVE
               </button>
             </div>
+          </div>
+        </div>
 
-            {/* KPI Row */}
-            <div className="bento-grid bento-4">
-              <KpiCard
-                label="Plant Load / Grid Cap"
-                value={fmtMW(latest?.load_mw)}
-                unit="MW"
-                accent={C.cyan}
-                sub={`Grid ${fmtMW(latest?.grid_supply_mw)}/350 · RES ${fmtMW(latest?.res_output_mw)} MW`}
-                trend={kpiTrend}
-              />
-              <KpiCard
-                label="15m Ahead Dip Forecast"
-                value={fmtMW(forecast?.p90_cal_mw)}
-                unit="MW"
-                accent={forecast?.p90_cal_mw > 20 ? C.amber : C.green}
-                sub={`P50=${fmtMW(forecast?.p50_mw)} MW · ${forecast?.source?.toUpperCase() ?? "—"}`}
-              />
-              <KpiCard
-                label="Cost Savings vs Naive"
-                value={fmtMoney(dec?.savings_hr)}
-                unit="/hr"
-                accent={C.green}
-                sub={`${fmtNum(dec?.savings_pct, 1)}% saved · Baseline ${fmtMoney(dec?.baseline_cost_hr)}/hr`}
-              />
-              <KpiCard
-                label="Decision Speed & CO₂"
-                value={fmtNum(dispatch?.latency_ms, 0)}
-                unit="ms"
-                accent={C.violet}
-                sub={`vs 5-10m manual · ${fmtNum(dec?.co2_tonnes_hr, 2)} tCO₂/hr`}
-              />
-            </div>
+        {/* Scrollable Content */}
+        <main className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+          {activeTab === "control" && (
+            <>
+              {/* Human-in-the-Loop Escalation Banner when sensors fail */}
+              {needsHuman && (
+                <div className="rounded-lg border border-[#ef4444]/60 bg-[#ef4444]/10 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <NavIcon name="alert" className="w-5 h-5 text-[#ef4444] shrink-0" />
+                    <div>
+                      <div className="text-[11px] font-semibold tracking-wider text-[#ef4444] uppercase">
+                        LOW SENSOR CONFIDENCE ({confPct.toFixed(0)}%) — ESCALATED TO HUMAN OPERATOR
+                      </div>
+                      <div className="text-[12px] text-[#e6f0f2]">
+                        Kalman filter isolated faulted channel(s) and boosted adaptive β to {fmtNum(dec?.beta_used, 2)}. Review shedding plan before execution.
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setHumanAckId(dispatch?.request_id)}
+                    className="rounded-md bg-[#ef4444] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#dc2626]"
+                  >
+                    Approve &amp; Acknowledge
+                  </button>
+                </div>
+              )}
 
-            {/* Main Charts & MILP Mix */}
-            <div className="bento-grid bento-3-2">
-              <FrameCard
-                title="PLANT LOAD vs SUPPLY & 15-MIN AHEAD DEFICIT FORECAST"
-                accent={C.cyan}
-                badge={<Pill label={forecast?.source?.toUpperCase() ?? "—"} state="info" />}
-                noPad
+              {/* 1. ACTIVE POWER EVENT BANNER */}
+              <div
+                className={`rounded-lg border px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 ${
+                  activeDeficit > 5
+                    ? "border-[#f5a623]/45 bg-gradient-to-r from-[#f5a623]/10 via-[#0d1719] to-[#0d1719]"
+                    : "border-[#2dd4a0]/35 bg-gradient-to-r from-[#2dd4a0]/10 via-[#0d1719] to-[#0d1719]"
+                }`}
               >
-                <div style={{ padding: "4px 14px 12px" }}>
-                  <ResponsiveContainer width="100%" height={210}>
+                <div className="flex items-center gap-4">
+                  <div
+                    className={`flex h-10 w-10 items-center justify-center rounded-md border ${
+                      activeDeficit > 5
+                        ? "border-[#f5a623]/40 bg-[#f5a623]/15 text-[#f5a623]"
+                        : "border-[#2dd4a0]/40 bg-[#2dd4a0]/15 text-[#2dd4a0]"
+                    }`}
+                  >
+                    <NavIcon name="alert" className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className={`text-[10px] font-semibold tracking-[0.14em] uppercase ${activeDeficit > 5 ? "text-[#f5a623]" : "text-[#2dd4a0]"}`}>
+                      {activeDeficit > 5 ? `ACTIVE POWER EVENT • PHASE ${dec?.phase ?? 1}` : "SYSTEM NOMINAL"}
+                    </div>
+                    <div className="text-[16px] font-semibold text-[#e6f0f2] mt-0.5">
+                      {activeDeficit > 5
+                        ? `${fmtMW(activeDeficit)} MW live shortfall • ${fmtMW(forecastDef)} MW 15m P90 forecast`
+                        : `Supply & demand balanced • 15m P90 forecast ${fmtMW(forecastDef)} MW`}
+                    </div>
+                    <div className="text-[11px] text-[#8ba3a7]">
+                      Renewable feed {fmtMW(latest?.res_output_mw)} MW • Grid import {fmtMW(latest?.grid_supply_mw)} / 350 MW cap
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-7">
+                  <div>
+                    <div className="micro-label">DIESEL RAMP WINDOW</div>
+                    <div className="font-mono-num text-[20px] font-bold text-[#f5a623] leading-tight mt-0.5">
+                      {countdownStr}
+                    </div>
+                    <div className="text-[10px] text-[#4d666b]">
+                      {remainingSec > 0 ? "until 3-min diesel start" : `ramping (${elapsedMin.toFixed(1)}m)`}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="micro-label">SAVINGS VS NAIVE DIESEL</div>
+                    <div className="font-mono-num text-[20px] font-bold text-[#2dd4a0] leading-tight mt-0.5">
+                      {fmtMoney(dec?.savings_hr ?? 0)}
+                    </div>
+                    <div className="text-[10px] text-[#4d666b]">
+                      {fmtNum(dec?.savings_pct ?? 0, 1)}% saved / hr
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={() => setActiveTab("load")}
+                    className="rounded-md border border-[#1e3338] bg-[#101e22] px-3.5 py-2 text-[12px] font-medium text-[#e6f0f2] hover:border-[#2dd4a0]/50 transition-colors"
+                  >
+                    15m Forecast ›
+                  </button>
+                </div>
+              </div>
+
+              {/* 2. 4 KPI CARDS */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                <div className="apex-card border-l-2 border-l-[#38bdf8] p-4 flex flex-col justify-between">
+                  <div className="flex items-center justify-between">
+                    <span className="micro-label">CURRENT DEMAND</span>
+                    <span className="flex h-7 w-7 items-center justify-center rounded border border-[#38bdf8]/30 bg-[#38bdf8]/10 text-[#38bdf8]">
+                      <NavIcon name="pulse" className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-1.5">
+                    <span className="font-mono-num text-[28px] font-bold text-[#e6f0f2] leading-none">{fmtMW(currentDemand)}</span>
+                    <span className="text-[12px] text-[#8ba3a7]">MW</span>
+                  </div>
+                  <div className="mt-2 flex items-end justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <span className="rounded bg-[#38bdf8]/15 px-1.5 py-0.5 font-mono-num text-[10px] text-[#38bdf8]">
+                        {demandDeltaPct >= 0 ? "+" : ""}{demandDeltaPct.toFixed(1)}%
+                      </span>
+                      <span className="text-[#4d666b]">vs window avg</span>
+                    </div>
+                    <div className="h-7 w-16">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={sparkData}>
+                          <Line type="monotone" dataKey="demand" stroke="#38bdf8" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="apex-card border-l-2 border-l-[#f5a623] p-4 flex flex-col justify-between">
+                  <div className="flex items-center justify-between">
+                    <span className="micro-label">AVAILABLE SUPPLY</span>
+                    <span className="flex h-7 w-7 items-center justify-center rounded border border-[#f5a623]/30 bg-[#f5a623]/10 text-[#f5a623]">
+                      <NavIcon name="bolt" className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-1.5">
+                    <span className="font-mono-num text-[28px] font-bold text-[#e6f0f2] leading-none">{fmtMW(availSupply)}</span>
+                    <span className="text-[12px] text-[#8ba3a7]">MW</span>
+                  </div>
+                  <div className="mt-2 flex items-end justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <span className="rounded bg-[#f5a623]/15 px-1.5 py-0.5 font-mono-num text-[10px] text-[#f5a623]">
+                        {fmtMW(latest?.res_output_mw)} MW RES
+                      </span>
+                      <span className="text-[#4d666b]">+ grid</span>
+                    </div>
+                    <div className="h-7 w-16">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={sparkData}>
+                          <Line type="monotone" dataKey="supply" stroke="#f5a623" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="apex-card border-l-2 border-l-[#ef4444] p-4 flex flex-col justify-between">
+                  <div className="flex items-center justify-between">
+                    <span className="micro-label">15M P90 DEFICIT</span>
+                    <span className="flex h-7 w-7 items-center justify-center rounded border border-[#ef4444]/30 bg-[#ef4444]/10 text-[#ef4444]">
+                      <NavIcon name="alert" className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-1.5">
+                    <span className="font-mono-num text-[28px] font-bold text-[#e6f0f2] leading-none">{fmtMW(forecastDef)}</span>
+                    <span className="text-[12px] text-[#8ba3a7]">MW</span>
+                  </div>
+                  <div className="mt-2 flex items-end justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <span className={`rounded px-1.5 py-0.5 font-mono-num text-[10px] font-semibold ${forecastDef > 20 ? "bg-[#ef4444]/20 text-[#ef4444]" : "bg-[#2dd4a0]/15 text-[#2dd4a0]"}`}>
+                        {forecastDef > 20 ? "CRITICAL" : "NOMINAL"}
+                      </span>
+                      <span className="text-[#4d666b]">P50 {fmtMW(dispatch?.forecast?.p50_mw)} MW</span>
+                    </div>
+                    <div className="h-7 w-16">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={sparkData}>
+                          <Line type="monotone" dataKey="p90" stroke="#ef4444" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="apex-card border-l-2 border-l-[#2dd4a0] p-4 flex flex-col justify-between">
+                  <div className="flex items-center justify-between">
+                    <span className="micro-label">SENSOR CONFIDENCE</span>
+                    <span className="flex h-7 w-7 items-center justify-center rounded border border-[#2dd4a0]/30 bg-[#2dd4a0]/10 text-[#2dd4a0]">
+                      <NavIcon name="shield" className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-1.5">
+                    <span className="font-mono-num text-[28px] font-bold text-[#e6f0f2] leading-none">{confPct.toFixed(0)}</span>
+                    <span className="text-[12px] text-[#8ba3a7]">%</span>
+                  </div>
+                  <div className="mt-2 flex items-end justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <span className="rounded bg-[#2dd4a0]/15 px-1.5 py-0.5 font-mono-num text-[10px] text-[#2dd4a0]">
+                        {healthyCount} / {channels.length}
+                      </span>
+                      <span className="text-[#4d666b]">SCADA channels ok</span>
+                    </div>
+                    <div className="h-7 w-16">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={sparkData}>
+                          <Line type="monotone" dataKey="supply" stroke="#2dd4a0" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 3. MAIN 2-COLUMN WORKSPACE */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <div className="lg:col-span-8 space-y-4">
+                  {/* Live Balance: Supply vs. demand */}
+                  <div className="apex-card p-5">
+                    <div className="flex items-center justify-between mb-4">
+                      <div>
+                        <div className="micro-label">LIVE BALANCE</div>
+                        <h2 className="text-[16px] font-semibold text-[#e6f0f2] mt-0.5">Supply vs. demand</h2>
+                      </div>
+                      <div className="flex items-center gap-4 text-[11px] text-[#8ba3a7]">
+                        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#38bdf8]" /> Demand</span>
+                        <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#2dd4a0]" /> Supply</span>
+                      </div>
+                    </div>
+
+                    <div className="h-[230px]">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={series} margin={{ top: 14, right: 12, left: -12, bottom: 0 }}>
+                          <defs>
+                            <linearGradient id="fillDemand" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.22} />
+                              <stop offset="95%" stopColor="#38bdf8" stopOpacity={0.01} />
+                            </linearGradient>
+                            <linearGradient id="fillSupply" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor="#2dd4a0" stopOpacity={0.18} />
+                              <stop offset="95%" stopColor="#2dd4a0" stopOpacity={0.01} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid stroke="#152428" strokeDasharray="3 3" vertical={false} />
+                          <XAxis dataKey="t" tick={{ fill: "#4d666b", fontSize: 10, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} />
+                          <YAxis tick={{ fill: "#4d666b", fontSize: 10, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} domain={["auto", "auto"]} />
+                          <Tooltip content={<ChartTooltip unit="MW" />} />
+                          {dropMarkerT && activeDeficit > 10 && (
+                            <ReferenceLine
+                              x={dropMarkerT}
+                              stroke="#f5a623"
+                              strokeDasharray="4 4"
+                              label={{ value: "GENERATION DROP", position: "top", fill: "#f5a623", fontSize: 9, fontFamily: "JetBrains Mono" }}
+                            />
+                          )}
+                          <Area type="monotone" dataKey="demand" name="Demand" stroke="#38bdf8" strokeWidth={2} fill="url(#fillDemand)" dot={false} />
+                          <Area type="monotone" dataKey="supply" name="Supply" stroke="#2dd4a0" strokeWidth={2} fill="url(#fillSupply)" dot={false} />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  {/* Data Integrity: Real 3-channel Kalman + FaultDetector */}
+                  <div className="apex-card p-5">
+                    <div className="flex items-center justify-between mb-4">
+                      <div>
+                        <div className="micro-label">DATA INTEGRITY (KALMAN + FAULT DETECTOR)</div>
+                        <h2 className="text-[16px] font-semibold text-[#e6f0f2] mt-0.5">Sensor network health</h2>
+                      </div>
+                      <button onClick={() => setActiveTab("sensors")} className="text-[12px] text-[#8ba3a7] hover:text-[#2dd4a0]">
+                        Inject fault / inspect ›
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-center gap-6 mb-4">
+                      <SensorHealthDonut confPct={confPct} healthyCount={healthyCount} faultedCount={faultedCount} />
+
+                      <div className="flex-1 w-full space-y-2.5">
+                        {channels.map((ch) => (
+                          <div key={ch.name} className="flex items-center justify-between text-[12px]">
+                            <span className="flex items-center gap-2 text-[#8ba3a7]">
+                              <span className={`h-2 w-2 rounded-full ${ch.ok ? "bg-[#2dd4a0]" : "bg-[#ef4444]"}`} />
+                              {ch.name}
+                            </span>
+                            <span className="font-mono-num text-[#e6f0f2]">
+                              {fmtMW(ch.raw)} MW → <span className="text-[#2dd4a0]">{fmtMW(ch.est)} MW</span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="apex-card-inset px-3.5 py-2.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <NavIcon name="pulse" className="w-4 h-4 text-[#2dd4a0] shrink-0" />
+                        <div>
+                          <div className="text-[12px] font-medium text-[#e6f0f2]">
+                            {conf < 0.8 ? "Kalman R=1e6 isolation active — Escalated to human" : "Kalman filter nominal"}
+                          </div>
+                          <div className="text-[11px] text-[#4d666b]">
+                            Estimated deficit {fmtMW(kState?.deficit_mw)} MW • Covariance trace {fmtNum(kState?.state_cov_trace, 2)}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-mono-num text-[11px] text-[#2dd4a0]">β_eff {fmtNum(dec?.beta_used ?? beta, 2)}</span>
+                    </div>
+                  </div>
+
+                  {/* Impact Optimization: Cost & carbon balance */}
+                  <div className="apex-card p-5">
+                    <div className="flex items-center justify-between mb-4">
+                      <div>
+                        <div className="micro-label">IMPACT OPTIMIZATION (OR-TOOLS MILP)</div>
+                        <h2 className="text-[16px] font-semibold text-[#e6f0f2] mt-0.5">Cost &amp; carbon balance</h2>
+                      </div>
+                      <span className="font-mono-num text-[10px] tracking-widest text-[#4d666b]">
+                        BASELINE {fmtMoney(dec?.baseline_cost_hr ?? 0)}/hr
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-4 mb-5">
+                      <div>
+                        <div className="text-[11px] text-[#8ba3a7]">Optimal dispatch cost</div>
+                        <div className="font-mono-num text-[24px] font-bold text-[#e6f0f2] mt-0.5">
+                          {fmtMoney(dec?.total_cost_hr ?? 0)}
+                        </div>
+                        <div className="text-[10px] text-[#2dd4a0]">Saves {fmtMoney(dec?.savings_hr ?? 0)}/hr ({fmtNum(dec?.savings_pct ?? 0, 1)}%)</div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-[#8ba3a7]">CO₂ emissions</div>
+                        <div className="font-mono-num text-[24px] font-bold text-[#2dd4a0] mt-0.5">
+                          {fmtNum(dec?.co2_tonnes_hr ?? 0, 2)} <span className="text-[14px] font-normal">t/hr</span>
+                        </div>
+                        <div className="text-[10px] text-[#4d666b]">CO₂ penalty {fmtMoney(dec?.cost_breakdown?.co2_penalty ?? 0)}/hr</div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-[#8ba3a7]">Fuel + Shedding</div>
+                        <div className="font-mono-num text-[24px] font-bold text-[#f5a623] mt-0.5">
+                          {fmtMoney((dec?.cost_breakdown?.diesel_fuel ?? 0) + (dec?.cost_breakdown?.hvac ?? 0) + (dec?.cost_breakdown?.pump ?? 0) + (dec?.cost_breakdown?.rolling ?? 0))}
+                        </div>
+                        <div className="text-[10px] text-[#4d666b]">Risk buffer {fmtMoney(dec?.cost_breakdown?.risk_buffer ?? 0)}</div>
+                      </div>
+                    </div>
+
+                    {/* Carbon Dial Slider */}
+                    <div className="mb-4">
+                      <div className="flex items-center justify-between text-[11px] mb-2">
+                        <span className="text-[#8ba3a7]">Cost priority (0.5)</span>
+                        <span className="font-mono-num text-[10px] font-semibold tracking-wider text-[#e6f0f2]">
+                          CARBON DIAL: {carbonLabel} (β = {beta.toFixed(1)})
+                        </span>
+                        <span className="text-[#8ba3a7]">Carbon priority (5.0)</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={5.0}
+                        step={0.1}
+                        value={beta}
+                        onChange={(e) => setBeta(parseFloat(e.target.value))}
+                        className="carbon-slider"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-3 mb-4">
+                      <div className="apex-card-inset py-3 px-3 text-center">
+                        <div className="text-[10px] text-[#4d666b]">Diesel dispatched</div>
+                        <div className="font-mono-num text-[14px] font-semibold text-[#e6f0f2] mt-0.5">{fmtMW(dieselMw)} MW</div>
+                      </div>
+                      <div className="apex-card-inset py-3 px-3 text-center">
+                        <div className="text-[10px] text-[#4d666b]">API + MILP latency</div>
+                        <div className="font-mono-num text-[14px] font-semibold text-[#e6f0f2] mt-0.5">
+                          {dispatch?.latency_ms ? `${Math.round(dispatch.latency_ms)} ms` : "—"}
+                        </div>
+                      </div>
+                      <div className="apex-card-inset py-3 px-3 text-center">
+                        <div className="text-[10px] text-[#4d666b]">ESG rating</div>
+                        <div className="font-mono-num text-[14px] font-semibold text-[#2dd4a0] mt-0.5">{esgScore}</div>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => setActiveTab("esg")}
+                      className="w-full rounded-md border border-[#1e3338] bg-[#0a1315] py-2.5 text-[12px] font-medium text-[#e6f0f2] hover:border-[#2dd4a0]/50 transition-colors"
+                    >
+                      Explore Cost vs CO₂ Pareto Frontier ›
+                    </button>
+                  </div>
+                </div>
+
+                {/* RIGHT 4 COLUMNS: AUTONOMOUS RESPONSE */}
+                <div className="lg:col-span-4 apex-card p-5 flex flex-col justify-between space-y-4">
+                  <div>
+                    <div className="flex items-center justify-between mb-4">
+                      <div>
+                        <div className="micro-label">AUTONOMOUS RESPONSE</div>
+                        <h2 className="text-[16px] font-semibold text-[#e6f0f2] mt-0.5">Optimal dispatch mix</h2>
+                      </div>
+                      <span className="rounded border border-[#2dd4a0]/35 bg-[#2dd4a0]/10 px-2.5 py-1 font-mono-num text-[10px] font-semibold tracking-wider text-[#2dd4a0]">
+                        {dec?.solver_status ?? "READY"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-4 pb-4 border-b border-[#162529]">
+                      <SelectedPlanRing selectedMw={selectedPlanMw} targetMw={forecastDef} />
+                      <div className="flex-1 space-y-2 text-[12px]">
+                        <div className="flex justify-between">
+                          <span className="text-[#8ba3a7]">15m P90 target</span>
+                          <span className="font-mono-num font-semibold text-[#e6f0f2]">{fmtMW(forecastDef)} MW</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#8ba3a7]">Rolling mill impact</span>
+                          <span className={`font-semibold ${rollingMw > 0 ? "text-[#f5a623]" : "text-[#2dd4a0]"}`}>
+                            {rollingMw > 0 ? `${fmtMW(rollingMw)} MW cut` : "Protected"}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#8ba3a7]">Solver time</span>
+                          <span className="font-mono-num font-semibold text-[#e6f0f2]">{fmtNum(dec?.solve_time_ms, 1)} ms</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 space-y-2.5">
+                      {[
+                        { name: "HVAC - Zone B",      tag: "20 MW block ($3k/hr)",  mw: hvacMw,    active: !!dec?.hvac_shed },
+                        { name: "Cooling Pump P-04",  tag: "30 MW block ($5k/hr)",  mw: pumpMw,    active: !!dec?.pump_shed },
+                        { name: "Rolling Mill",       tag: "40 MW max ($375/MW)",   mw: rollingMw, active: rollingMw > 0 },
+                        { name: "Diesel Backup",      tag: `Ramp ${elapsedMin.toFixed(1)}m / 3m`, mw: dieselMw, active: dieselMw > 0 },
+                      ].map((item) => (
+                        <div
+                          key={item.name}
+                          className={`flex items-center justify-between rounded-md border px-3 py-2.5 ${
+                            item.active ? "border-[#2dd4a0]/35 bg-[#0a1618]" : "border-[#162529] bg-[#091113]"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`flex h-4 w-4 items-center justify-center rounded text-[10px] font-bold ${
+                                item.active ? "bg-[#2dd4a0] text-[#080f11]" : "border border-[#274046] text-transparent"
+                              }`}
+                            >
+                              ✓
+                            </span>
+                            <div>
+                              <div className="text-[12px] font-medium text-[#e6f0f2]">{item.name}</div>
+                              <div className="text-[10px] text-[#4d666b]">{item.tag}</div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className={`text-[10px] font-mono-num ${item.active ? "text-[#2dd4a0]" : "text-[#4d666b]"}`}>
+                              ● {item.active ? "ACTIVE" : "STANDBY"}
+                            </span>
+                            <span className="font-mono-num text-[12px] font-semibold text-[#e6f0f2] w-14 text-right">
+                              {fmtMW(item.mw)} MW
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-2">
+                    <button
+                      onClick={() => {
+                        setHumanAckId(dispatch?.request_id || Date.now());
+                        setIncidents((prev) => [
+                          {
+                            id: Date.now(),
+                            ts: fmtTime(new Date().toISOString()),
+                            msg: `Operator executed ${fmtMW(selectedPlanMw)} MW MILP dispatch plan (Phase ${dec?.phase ?? 1})`,
+                            tag: "PLAN",
+                            tone: "mint",
+                          },
+                          ...prev.slice(0, 14),
+                        ]);
+                        poll(false);
+                      }}
+                      className="w-full rounded-md bg-[#2dd4a0] hover:bg-[#24be8e] py-3 text-[13px] font-semibold text-[#080f11] flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#2dd4a0]/15"
+                    >
+                      <NavIcon name="bolt" className="w-4 h-4" />
+                      Execute {Math.round(selectedPlanMw)} MW plan
+                    </button>
+                    <div className="mt-2.5 text-center text-[10px] text-[#4d666b]">
+                      {conf < 0.8
+                        ? "⚠ Low confidence — Human review required"
+                        : "Simulated SCADA • Live plant validation pending"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4. EVENT TIMELINE */}
+              <div className="apex-card p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <div className="micro-label">EVENT TIMELINE</div>
+                    <h2 className="text-[16px] font-semibold text-[#e6f0f2] mt-0.5">Live dispatch &amp; sensor log</h2>
+                  </div>
+                  <button onClick={() => setActiveTab("history")} className="text-[12px] text-[#8ba3a7] hover:text-[#2dd4a0]">
+                    Open audit trail ›
+                  </button>
+                </div>
+
+                <div className="divide-y divide-[#162529]">
+                  {incidents.slice(0, 5).map((ev) => (
+                    <div key={ev.id} className="flex items-center justify-between py-2.5 text-[12px]">
+                      <div className="flex items-center gap-4">
+                        <span className="font-mono-num text-[#4d666b]">{ev.ts}</span>
+                        <span className={`h-2 w-2 rounded-full ${ev.tone === "amber" ? "bg-[#f5a623]" : ev.tone === "cyan" ? "bg-[#38bdf8]" : "bg-[#2dd4a0]"}`} />
+                        <span className="text-[#e6f0f2]">{ev.msg}</span>
+                      </div>
+                      <span
+                        className={`rounded px-2 py-0.5 font-mono-num text-[10px] font-semibold tracking-wider ${
+                          ev.tone === "amber"
+                            ? "bg-[#f5a623]/15 text-[#f5a623] border border-[#f5a623]/30"
+                            : ev.tone === "cyan"
+                            ? "bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/30"
+                            : "bg-[#2dd4a0]/15 text-[#2dd4a0] border border-[#2dd4a0]/30"
+                        }`}
+                      >
+                        {ev.tag}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* ═══════════════════════════════════════════════════════════════
+              TAB: LOAD INTELLIGENCE (15m LSTM Forecast + Generation Mix)
+          ═══════════════════════════════════════════════════════════════ */}
+          {activeTab === "load" && (
+            <div className="space-y-4">
+              <div className="apex-card p-5">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <div className="micro-label">15-MINUTE AHEAD LSTM FORECAST</div>
+                    <h2 className="text-[16px] font-semibold text-[#e6f0f2]">Predicted P50 vs Calibrated P90 Deficit</h2>
+                  </div>
+                  <span className="font-mono-num text-xs text-[#2dd4a0]">
+                    Source: {dispatch?.forecast?.source?.toUpperCase() ?? "LSTM"} ({dispatch?.forecast?.seq_len ?? 16} steps)
+                  </span>
+                </div>
+                <div className="h-[250px]">
+                  <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={series}>
-                      <defs>
-                        <linearGradient id="gLoad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={C.cyan} stopOpacity={0.25} />
-                          <stop offset="95%" stopColor={C.cyan} stopOpacity={0.02} />
-                        </linearGradient>
-                        <linearGradient id="gP90" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={C.amber} stopOpacity={0.2} />
-                          <stop offset="95%" stopColor={C.amber} stopOpacity={0.02} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
-                      <XAxis dataKey="t" tick={{ fill: C.muted, fontSize: 9, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
-                      <YAxis tick={{ fill: C.muted, fontSize: 9, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} width={38} />
-                      <Tooltip content={<ApexTooltip unit="MW" />} />
-                      <Area type="monotone" dataKey="load" name="Plant Load (MW)" stroke={C.cyan} strokeWidth={2} fill="url(#gLoad)" dot={false} />
-                      <Line type="monotone" dataKey="supply" name="Grid + RES Supply (MW)" stroke={C.green} strokeWidth={1.5} dot={false} />
-                      <Area type="monotone" dataKey="p90" name="15m Deficit P90 (MW)" stroke={C.amber} strokeWidth={1.5} strokeDasharray="4 3" fill="url(#gP90)" dot={false} />
-                      <Line type="monotone" dataKey="p50" name="15m Deficit P50 (MW)" stroke={C.violet} strokeWidth={1.5} strokeDasharray="2 2" dot={false} />
+                      <CartesianGrid stroke="#152428" strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="t" tick={{ fill: "#4d666b", fontSize: 10, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} />
+                      <YAxis tick={{ fill: "#4d666b", fontSize: 10, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} />
+                      <Tooltip content={<ChartTooltip unit="MW" />} />
+                      <Area type="monotone" dataKey="p90" name="P90 Calibrated" stroke="#f5a623" fill="#f5a623" fillOpacity={0.14} strokeWidth={2} dot={false} />
+                      <Line type="monotone" dataKey="p50" name="P50 Median" stroke="#38bdf8" strokeWidth={2} dot={false} />
+                      <Line type="monotone" dataKey="deficit" name="Actual Deficit" stroke="#2dd4a0" strokeWidth={1.5} strokeDasharray="4 3" dot={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
-              </FrameCard>
+              </div>
 
-              <FrameCard title="MILP OPTIMAL MIX (DIESEL + LOAD SHED)" accent={C.violet} badge={<Pill label={dec?.solver_status ?? "—"} state={dec?.solver_status === "OPTIMAL" ? "ok" : "warn"} />}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-                  <ArcGauge value={conf} label="SENSOR CONF" color={conf < 0.7 ? C.red : conf < 0.85 ? C.amber : C.green} />
-                  <div style={{ textAlign: "right" }}>
-                    <div className="uppercase-label">GAP COVERED</div>
-                    <div style={{ fontFamily: "Rajdhani", fontSize: 28, fontWeight: 700, color: C.text, lineHeight: 1.1 }}>
-                      {fmtMW(dec?.power_covered_mw)} <span style={{ fontSize: 12, color: C.muted, fontFamily: "JetBrains Mono" }}>MW</span>
-                    </div>
-                    <div style={{ fontFamily: "JetBrains Mono", fontSize: 10, color: C.sub }}>
-                      Shed {fmtMW(shedTotalMW)} MW · Diesel {fmtMW(dec?.diesel_mw ?? 0)} MW
-                    </div>
-                  </div>
-                </div>
-
-                <AllocationBar label="HVAC SHED" sublabel="20 MW block" value={dec?.hvac_shed ? 20 : 0} max={20} color={C.amber} />
-                <AllocationBar label="PUMP SHED" sublabel="30 MW block" value={dec?.pump_shed ? 30 : 0} max={30} color={C.amber} />
-                <AllocationBar label="ROLLING MILL" sublabel="40 MW max" value={dec?.rolling_full_shed ? 40 : (dec?.rolling_partial_mw ?? 0)} max={40} color={C.red} />
-                <AllocationBar label="DIESEL GENSET" sublabel="3-min ramp" value={dec?.diesel_mw ?? 0} max={120} color={C.violet} />
-
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, marginTop: 10, background: "rgba(0,0,0,0.3)", borderRadius: 5, padding: "8px 10px" }}>
-                  <div>
-                    <div className="uppercase-label">FUEL</div>
-                    <div style={{ fontFamily: "JetBrains Mono", fontSize: 11, color: C.text }}>{fmtMoney(dec?.cost_breakdown?.diesel_fuel)}</div>
-                  </div>
-                  <div>
-                    <div className="uppercase-label">CO₂ PENALTY</div>
-                    <div style={{ fontFamily: "JetBrains Mono", fontSize: 11, color: C.green }}>{fmtMoney(dec?.cost_breakdown?.co2_penalty)}</div>
-                  </div>
-                  <div>
-                    <div className="uppercase-label">SHED COST</div>
-                    <div style={{ fontFamily: "JetBrains Mono", fontSize: 11, color: C.amber }}>
-                      {fmtMoney((dec?.cost_breakdown?.hvac ?? 0) + (dec?.cost_breakdown?.pump ?? 0) + (dec?.cost_breakdown?.rolling ?? 0))}
-                    </div>
-                  </div>
-                </div>
-              </FrameCard>
-            </div>
-
-            {/* Bottom Row: Generation Mix & Rationale/Alerts */}
-            <div className="bento-grid bento-2">
-              <FrameCard title="GENERATION MIX (SOLAR + WIND + GRID CAP 350 MW + DIESEL)" accent={C.green} noPad>
-                <div style={{ padding: "4px 14px 12px" }}>
-                  <ResponsiveContainer width="100%" height={165}>
-                    <BarChart data={series.slice(-20)} barGap={1}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
-                      <XAxis dataKey="t" tick={{ fill: C.muted, fontSize: 8, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} interval={4} />
-                      <YAxis tick={{ fill: C.muted, fontSize: 9, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} width={34} />
-                      <Tooltip content={<ApexTooltip unit="MW" />} />
-                      <Bar dataKey="pv" name="Solar PV (MW)" stackId="a" fill={C.amber} />
-                      <Bar dataKey="wind" name="Wind (MW)" stackId="a" fill={C.cyan} />
-                      <Bar dataKey="grid" name="Grid Supply (MW)" stackId="a" fill={C.blue} />
-                      <Bar dataKey="diesel" name="Diesel Backup (MW)" stackId="a" fill={C.violet} radius={[2, 2, 0, 0]} />
+              <div className="apex-card p-5">
+                <div className="micro-label">PLANT GENERATION MIX</div>
+                <h2 className="text-[16px] font-semibold text-[#e6f0f2] mb-4">Solar PV, Wind &amp; Capped Grid Import (350 MW)</h2>
+                <div className="h-[220px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={series.slice(-20)}>
+                      <CartesianGrid stroke="#152428" strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="t" tick={{ fill: "#4d666b", fontSize: 10, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} />
+                      <YAxis tick={{ fill: "#4d666b", fontSize: 10, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} />
+                      <Tooltip content={<ChartTooltip unit="MW" />} />
+                      <Bar dataKey="pv" name="Solar PV" stackId="s" fill="#f5a623" />
+                      <Bar dataKey="wind" name="Wind" stackId="s" fill="#38bdf8" />
+                      <Bar dataKey="grid" name="Grid Supply" stackId="s" fill="#2dd4a0" radius={[3, 3, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
-              </FrameCard>
-
-              <FrameCard title="MILLISECOND DECISION RATIONALE & EVENT LOG" accent={C.red}>
-                <div style={{ background: "rgba(0,0,0,0.35)", borderRadius: 5, padding: "9px 12px", marginBottom: 10, fontFamily: "JetBrains Mono", fontSize: 10.5, color: C.sub, lineHeight: 1.6 }}>
-                  {buildRationale(dispatch)}
-                </div>
-                <div style={{ maxHeight: 110, overflowY: "auto" }}>
-                  {alerts.length === 0 ? (
-                    <div style={{ fontFamily: "JetBrains Mono", fontSize: 11, color: C.muted, textAlign: "center", padding: 14 }}>
-                      All plant tiers nominal — monitoring renewable feed
-                    </div>
-                  ) : (
-                    alerts.map((a) => (
-                      <div key={a.id} className={`alert-row alert-row-${a.sev}`}>
-                        <div>
-                          <div style={{ fontFamily: "JetBrains Mono", fontSize: 10.5, color: a.sev === "crit" ? C.red : C.amber }}>{a.msg}</div>
-                          <div className="uppercase-label">{a.ts}</div>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </FrameCard>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* ════════════════════════════════════════════════════════════════
-            TAB 02 — KALMAN & SENSOR HEALTH
-        ════════════════════════════════════════════════════════════════ */}
-        {tab === "stochastic" && (
-          <div className="tab-content">
-            <div className="bento-grid bento-4">
-              <KpiCard label="Kalman Load Est." value={fmtMW(kState?.load_mw)} unit="MW" accent={C.cyan} />
-              <KpiCard label="Kalman RES Est." value={fmtMW(kState?.renewable_mw)} unit="MW" accent={C.green} />
-              <KpiCard label="Kalman Deficit" value={fmtMW(kState?.deficit_mw)} unit="MW" accent={C.amber} />
-              <KpiCard label="State Cov Trace" value={fmtNum(kState?.state_cov_trace, 2)} unit="" accent={C.violet} />
-            </div>
-
-            <div className="bento-grid bento-2">
-              <FrameCard title="RAW SHORTFALL vs KALMAN FILTERED DEFICIT" accent={C.cyan} noPad>
-                <div style={{ padding: "4px 14px 12px" }}>
-                  <ResponsiveContainer width="100%" height={210}>
-                    <ComposedChart data={kalmanHistory}>
-                      <defs>
-                        <linearGradient id="gKalman" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={C.cyan} stopOpacity={0.2} />
-                          <stop offset="95%" stopColor={C.cyan} stopOpacity={0.01} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
-                      <XAxis dataKey="t" tick={{ fill: C.muted, fontSize: 9, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
-                      <YAxis tick={{ fill: C.muted, fontSize: 9, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} width={36} />
-                      <Tooltip content={<ApexTooltip unit="MW" />} />
-                      <Area type="monotone" dataKey="rawDef" name="Raw Sensor Deficit (MW)" stroke={C.amber} strokeWidth={1.5} fill="url(#gKalman)" dot={false} />
-                      <Line type="monotone" dataKey="kalmDef" name="Kalman Filtered Deficit (MW)" stroke={C.green} strokeWidth={2} dot={false} />
-                    </ComposedChart>
-                  </ResponsiveContainer>
+          {/* ═══════════════════════════════════════════════════════════════
+              TAB: SENSOR NETWORK (Kalman + Fault Injection)
+          ═══════════════════════════════════════════════════════════════ */}
+          {activeTab === "sensors" && (
+            <div className="space-y-4">
+              <div className="apex-card p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="micro-label">SENSOR FAULT INJECTION</div>
+                  <h2 className="text-[16px] font-semibold text-[#e6f0f2]">Test Kalman Failover &amp; Human Escalation</h2>
                 </div>
-              </FrameCard>
-
-              <FrameCard title="SENSOR CONFIDENCE & HUMAN ESCALATION THRESHOLD" accent={C.green} noPad>
-                <div style={{ padding: "4px 14px 12px" }}>
-                  <ResponsiveContainer width="100%" height={210}>
-                    <AreaChart data={kalmanHistory}>
-                      <defs>
-                        <linearGradient id="gConf" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={C.green} stopOpacity={0.3} />
-                          <stop offset="95%" stopColor={C.green} stopOpacity={0.02} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
-                      <XAxis dataKey="t" tick={{ fill: C.muted, fontSize: 9, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
-                      <YAxis domain={[0, 100]} tick={{ fill: C.muted, fontSize: 9, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} width={34} />
-                      <Tooltip content={<ApexTooltip unit="%" />} />
-                      <ReferenceLine y={80} stroke={C.amber} strokeDasharray="4 2" label={{ value: "HUMAN REVIEW (80%)", fill: C.amber, fontSize: 9, fontFamily: "JetBrains Mono" }} />
-                      <Area type="monotone" dataKey="conf" name="Sensor Confidence (%)" stroke={C.green} strokeWidth={2} fill="url(#gConf)" dot={false} />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                <div className="flex gap-2">
+                  {[
+                    { key: "load", label: "Load Sensor" },
+                    { key: "renewable", label: "Renewable Sensor" },
+                    { key: "grid", label: "Grid Sensor" },
+                  ].map((ch) => (
+                    <button
+                      key={ch.key}
+                      onClick={() => setSensorFaults((p) => ({ ...p, [ch.key]: !p[ch.key] }))}
+                      className={`px-3 py-2 rounded-md text-xs font-medium border transition-colors ${
+                        sensorFaults[ch.key]
+                          ? "border-[#ef4444] bg-[#ef4444]/15 text-[#ef4444]"
+                          : "border-[#1e3338] bg-[#0a1315] text-[#8ba3a7] hover:text-[#e6f0f2]"
+                      }`}
+                    >
+                      {sensorFaults[ch.key] ? "✕ FAULTED: " : "● HEALTHY: "}{ch.label}
+                    </button>
+                  ))}
                 </div>
-              </FrameCard>
-            </div>
+              </div>
 
-            <FrameCard title="SENSOR CHANNEL HEALTH & KALMAN NOISE ADAPTATION" accent={C.amber}>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5">
                 {[
-                  { name: "Plant Load Channel", ok: !sensorFaults.load, raw: fmtMW(latest?.load_mw), est: fmtMW(kState?.load_mw) },
-                  { name: "Solar / Wind Channel", ok: !sensorFaults.renewable, raw: fmtMW(latest?.res_output_mw), est: fmtMW(kState?.renewable_mw) },
-                  { name: "Grid Interconnect (350 MW Cap)", ok: !sensorFaults.grid, raw: fmtMW(latest?.grid_supply_mw), est: fmtMW(kState?.grid_mw) },
-                ].map((ch) => (
-                  <div key={ch.name} style={{ background: "rgba(0,0,0,0.3)", borderRadius: 6, padding: "10px 12px", border: `1px solid ${ch.ok ? "rgba(0,229,160,0.2)" : "rgba(255,59,92,0.4)"}` }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                      <span className="uppercase-label">{ch.name}</span>
-                      <Pill label={ch.ok ? "NOMINAL" : "FAULTED (R=1e6)"} state={ch.ok ? "ok" : "crit"} />
-                    </div>
-                    <div style={{ fontFamily: "JetBrains Mono", fontSize: 11, color: C.sub }}>
-                      Raw: <span style={{ color: C.text }}>{ch.raw} MW</span> · Kalman: <span style={{ color: C.cyan }}>{ch.est} MW</span>
-                    </div>
+                  { label: "Kalman Load", val: `${fmtMW(kState?.load_mw)} MW` },
+                  { label: "Kalman Renewable", val: `${fmtMW(kState?.renewable_mw)} MW` },
+                  { label: "Kalman Deficit", val: `${fmtMW(kState?.deficit_mw)} MW` },
+                  { label: "Covariance Trace", val: fmtNum(kState?.state_cov_trace, 2) },
+                ].map((k) => (
+                  <div key={k.label} className="apex-card p-4">
+                    <div className="micro-label">{k.label}</div>
+                    <div className="font-mono-num text-[22px] font-bold text-[#2dd4a0] mt-1">{k.val}</div>
                   </div>
                 ))}
               </div>
-            </FrameCard>
-          </div>
-        )}
 
-        {/* ════════════════════════════════════════════════════════════════
-            TAB 03 — CARBON DIAL & PARETO
-        ════════════════════════════════════════════════════════════════ */}
-        {tab === "pareto" && (
-          <div className="tab-content">
-            <div className="bento-grid bento-4">
-              <KpiCard label="Simulated Shortfall" value={fmtMW(paretoDeficit)} unit="MW" accent={C.cyan} />
-              <KpiCard label="Diesel Ramp Window" value={fmtNum(paretoElapsed, 1)} unit="min" accent={C.amber} />
-              <KpiCard label="Lowest Cost (β=0.5)" value={fmtMoney(paretoData[0]?.total_cost_hr)} unit="/hr" accent={C.green} />
-              <KpiCard label="Lowest CO₂ (β=3.0)" value={fmtNum(paretoData[paretoData.length - 1]?.co2_tonnes_hr, 2)} unit="t/hr" accent={C.violet} />
-            </div>
-
-            <div className="bento-grid bento-2">
-              <FrameCard
-                title="COST vs CO₂ PARETO FRONTIER ACROSS CARBON DIAL (β)"
-                accent={C.cyan}
-                noPad
-                action={
-                  <button className="btn btn-ghost" onClick={() => apexApi.getPareto({ deficit_mw: paretoDeficit, elapsed_minutes: paretoElapsed }).then((d) => setParetoData(d.pareto_points || []))}>
-                    ↻ RECOMPUTE
-                  </button>
-                }
-              >
-                <div style={{ padding: "4px 14px 12px" }}>
-                  <ResponsiveContainer width="100%" height={240}>
-                    <ScatterChart>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
-                      <XAxis dataKey="co2_tonnes_hr" name="CO₂" unit=" t/hr" tick={{ fill: C.muted, fontSize: 9, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} />
-                      <YAxis dataKey="total_cost_hr" name="Cost" unit=" $" tick={{ fill: C.muted, fontSize: 9, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} width={54} />
-                      <Tooltip cursor={{ stroke: C.cyan, strokeWidth: 1 }} content={({ active, payload }) => {
-                        if (!active || !payload?.length) return null;
-                        const d = payload[0]?.payload;
-                        return (
-                          <div style={{ background: "rgba(9,13,23,0.97)", border: "1px solid rgba(0,212,255,0.25)", borderRadius: 6, padding: "8px 12px" }}>
-                            <div style={{ fontFamily: "JetBrains Mono", fontSize: 10, color: C.violet }}>β = {d?.beta}</div>
-                            <div style={{ fontFamily: "JetBrains Mono", fontSize: 10, color: C.amber }}>Cost: {fmtMoney(d?.total_cost_hr)}/hr</div>
-                            <div style={{ fontFamily: "JetBrains Mono", fontSize: 10, color: C.green }}>CO₂: {fmtNum(d?.co2_tonnes_hr, 2)} t/hr</div>
-                            <div style={{ fontFamily: "JetBrains Mono", fontSize: 10, color: C.cyan }}>Diesel: {fmtMW(d?.diesel_mw)} MW</div>
-                          </div>
-                        );
-                      }} />
-                      <Scatter data={paretoData} fill={C.cyan}>
-                        {paretoData.map((_, i) => (
-                          <Cell key={i} fill={i === 0 ? C.amber : i === paretoData.length - 1 ? C.green : C.cyan} />
-                        ))}
-                      </Scatter>
-                    </ScatterChart>
+              <div className="apex-card p-5">
+                <div className="micro-label">KALMAN STATE ESTIMATION</div>
+                <h2 className="text-[16px] font-semibold text-[#e6f0f2] mb-4">Raw vs Kalman-Filtered Deficit</h2>
+                <div className="h-[230px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={series}>
+                      <CartesianGrid stroke="#152428" strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="t" tick={{ fill: "#4d666b", fontSize: 10, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} />
+                      <YAxis tick={{ fill: "#4d666b", fontSize: 10, fontFamily: "JetBrains Mono" }} tickLine={false} axisLine={false} />
+                      <Tooltip content={<ChartTooltip unit="MW" />} />
+                      <Line type="monotone" dataKey="deficit" name="Raw Deficit" stroke="#f5a623" strokeWidth={1.5} dot={false} />
+                      <Line type="monotone" dataKey="kalmanDeficit" name="Kalman Deficit" stroke="#2dd4a0" strokeWidth={2} dot={false} />
+                    </LineChart>
                   </ResponsiveContainer>
                 </div>
-              </FrameCard>
+              </div>
+            </div>
+          )}
 
-              <FrameCard title="PARETO SWEEP CONTROLS & MIX TABLE" accent={C.violet}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 12 }}>
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                      <label className="uppercase-label">SHORTFALL (MW)</label>
-                      <span style={{ fontFamily: "JetBrains Mono", fontSize: 11, color: C.cyan }}>{paretoDeficit} MW</span>
-                    </div>
-                    <input type="range" min={10} max={180} step={5} value={paretoDeficit} onChange={(e) => setParetoDeficit(Number(e.target.value))} className="apex-slider" style={{ "--slider-color": C.cyan }} />
+          {/* ═══════════════════════════════════════════════════════════════
+              TAB: ESG ANALYTICS (Pareto Frontier)
+          ═══════════════════════════════════════════════════════════════ */}
+          {activeTab === "esg" && (
+            <div className="space-y-4">
+              <div className="apex-card p-5 grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <div className="flex justify-between text-xs mb-2">
+                    <span className="micro-label">SIMULATED SHORTFALL</span>
+                    <span className="font-mono-num text-[#2dd4a0]">{paretoDeficit} MW</span>
                   </div>
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                      <label className="uppercase-label">ELAPSED RAMP (MIN)</label>
-                      <span style={{ fontFamily: "JetBrains Mono", fontSize: 11, color: C.amber }}>{paretoElapsed} min</span>
-                    </div>
-                    <input type="range" min={0} max={10} step={1} value={paretoElapsed} onChange={(e) => setParetoElapsed(Number(e.target.value))} className="apex-slider" style={{ "--slider-color": C.amber }} />
+                  <input type="range" min={10} max={180} step={5} value={paretoDeficit} onChange={(e) => setParetoDeficit(Number(e.target.value))} className="carbon-slider" />
+                </div>
+                <div>
+                  <div className="flex justify-between text-xs mb-2">
+                    <span className="micro-label">ELAPSED RAMP TIME</span>
+                    <span className="font-mono-num text-[#f5a623]">{paretoElapsed} min</span>
+                  </div>
+                  <input type="range" min={0} max={10} step={1} value={paretoElapsed} onChange={(e) => setParetoElapsed(Number(e.target.value))} className="carbon-slider" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="apex-card p-5">
+                  <div className="micro-label">PARETO FRONTIER</div>
+                  <h2 className="text-[16px] font-semibold text-[#e6f0f2] mb-4">Total Cost ($/hr) vs CO₂ (t/hr) across β</h2>
+                  <div className="h-[250px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ScatterChart>
+                        <CartesianGrid stroke="#152428" strokeDasharray="3 3" />
+                        <XAxis dataKey="co2_tonnes_hr" name="CO₂" unit=" t" tick={{ fill: "#4d666b", fontSize: 10, fontFamily: "JetBrains Mono" }} />
+                        <YAxis dataKey="total_cost_hr" name="Cost" unit=" $" tick={{ fill: "#4d666b", fontSize: 10, fontFamily: "JetBrains Mono" }} />
+                        <Tooltip content={<ChartTooltip unit="" />} />
+                        <Scatter data={paretoData} fill="#2dd4a0">
+                          {paretoData.map((_, i) => (
+                            <Cell key={i} fill={i === 0 ? "#f5a623" : "#2dd4a0"} />
+                          ))}
+                        </Scatter>
+                      </ScatterChart>
+                    </ResponsiveContainer>
                   </div>
                 </div>
 
-                <div style={{ maxHeight: 205, overflowY: "auto" }}>
-                  <table className="apex-table">
+                <div className="apex-card p-5">
+                  <div className="micro-label">SELECT β WEIGHT</div>
+                  <h2 className="text-[16px] font-semibold text-[#e6f0f2] mb-4">Click any row to apply to live dispatch</h2>
+                  <table className="w-full text-left text-xs font-mono-num">
                     <thead>
-                      <tr>
-                        <th>β DIAL</th>
-                        <th>TOTAL $/HR</th>
+                      <tr className="border-b border-[#162529] text-[#4d666b]">
+                        <th className="py-2">β</th>
+                        <th>COST/HR</th>
                         <th>CO₂ t/HR</th>
                         <th>DIESEL MW</th>
                         <th>SAVINGS</th>
                       </tr>
                     </thead>
-                    <tbody>
-                      {paretoData.map((d, i) => (
-                        <tr key={i} onClick={() => setBeta(d.beta)} style={{ cursor: "pointer" }} title="Click to apply this β to live dispatch">
-                          <td style={{ color: C.violet, fontWeight: 600 }}>β = {fmtNum(d.beta, 1)}</td>
-                          <td style={{ color: C.amber }}>{fmtMoney(d.total_cost_hr)}</td>
-                          <td style={{ color: C.green }}>{fmtNum(d.co2_tonnes_hr, 2)}</td>
-                          <td style={{ color: C.cyan }}>{fmtMW(d.diesel_mw)}</td>
-                          <td><Pill label={`${fmtNum(d.savings_pct, 1)}%`} state={d.savings_pct > 0 ? "ok" : "idle"} /></td>
+                    <tbody className="divide-y divide-[#162529]">
+                      {paretoData.map((row) => (
+                        <tr key={row.beta} onClick={() => setBeta(row.beta)} className="cursor-pointer hover:bg-[#2dd4a0]/10">
+                          <td className="py-2.5 text-[#2dd4a0] font-semibold">{row.beta}</td>
+                          <td>{fmtMoney(row.total_cost_hr)}</td>
+                          <td>{fmtNum(row.co2_tonnes_hr, 2)}</td>
+                          <td>{fmtMW(row.diesel_mw)}</td>
+                          <td className="text-[#2dd4a0]">{fmtNum(row.savings_pct, 1)}%</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-              </FrameCard>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* ════════════════════════════════════════════════════════════════
-            TAB 04 — AUDIT & CALIBRATION
-        ════════════════════════════════════════════════════════════════ */}
-        {tab === "audit" && (
-          <div className="tab-content">
-            <div className="bento-grid bento-4">
-              <KpiCard label="Audit Records" value={auditLog.length} unit="recent" accent={C.cyan} />
-              <KpiCard label="Dispatch Cycles" value={ticks} unit="live" accent={C.violet} />
-              <KpiCard label="LSTM Predictions" value={health?.predict_calls ?? 0} unit="calls" accent={C.green} />
-              <KpiCard label="Calibration" value={health?.calibration_active ? "ACTIVE" : "WARMING"} unit="" accent={health?.calibration_active ? C.green : C.amber} />
-            </div>
-
-            <div className="bento-grid bento-2">
-              <FrameCard title="DECISION AUDIT LOG (RECENT 25)" accent={C.cyan}>
-                {auditLog.length === 0 ? (
-                  <div style={{ fontFamily: "JetBrains Mono", fontSize: 11, color: C.muted, textAlign: "center", padding: 24 }}>No audit records yet</div>
-                ) : (
-                  <div style={{ maxHeight: 280, overflowY: "auto" }}>
-                    <table className="apex-table">
-                      <thead>
-                        <tr>
-                          <th>TIME</th>
-                          <th>DEFICIT P90</th>
-                          <th>DIESEL MW</th>
-                          <th>COST/HR</th>
-                          <th>LATENCY</th>
-                          <th>STATUS</th>
+          {/* ═══════════════════════════════════════════════════════════════
+              TAB: INCIDENT HISTORY & CALIBRATION
+          ═══════════════════════════════════════════════════════════════ */}
+          {activeTab === "history" && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="apex-card p-5">
+                <div className="micro-label">AUDIT TRAIL</div>
+                <h2 className="text-[16px] font-semibold text-[#e6f0f2] mb-4">Recent MILP Decisions</h2>
+                <div className="max-h-[340px] overflow-y-auto">
+                  <table className="w-full text-left text-xs font-mono-num">
+                    <thead>
+                      <tr className="border-b border-[#162529] text-[#4d666b]">
+                        <th className="py-2">TIME</th>
+                        <th>P90 MW</th>
+                        <th>DIESEL</th>
+                        <th>COST/HR</th>
+                        <th>STATUS</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#162529]">
+                      {auditLog.slice().reverse().map((r, i) => (
+                        <tr key={r.event_id || i}>
+                          <td className="py-2 text-[#4d666b]">{fmtTime(r.timestamp_utc)}</td>
+                          <td>{fmtMW(r.forecast?.p90_cal_mw)}</td>
+                          <td>{fmtMW(r.decision?.diesel_mw)}</td>
+                          <td>{fmtMoney(r.decision?.total_cost_hr)}</td>
+                          <td className="text-[#2dd4a0]">{r.decision?.solver_status ?? r.event_type}</td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {auditLog.slice().reverse().map((r, i) => (
-                          <tr key={r.event_id || i}>
-                            <td style={{ color: C.muted, fontSize: 10 }}>{fmtTime(r.timestamp_utc)}</td>
-                            <td style={{ color: C.cyan }}>{fmtMW(r.forecast?.p90_cal_mw)}</td>
-                            <td style={{ color: (r.decision?.diesel_mw ?? 0) > 0 ? C.amber : C.muted }}>{fmtMW(r.decision?.diesel_mw)}</td>
-                            <td style={{ color: C.text }}>{fmtMoney(r.decision?.total_cost_hr)}</td>
-                            <td style={{ color: C.violet }}>{fmtNum(r.latency_ms, 0)} ms</td>
-                            <td><Pill label={r.decision?.solver_status ?? r.event_type} state={r.decision?.solver_status === "OPTIMAL" ? "ok" : "info"} /></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </FrameCard>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
 
-              <FrameCard title="CALIBRATION FEEDBACK & HONEST SCOPE" accent={C.violet}>
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                    <div>
-                      <div className="uppercase-label" style={{ marginBottom: 4 }}>OBSERVED DEFICIT (MW)</div>
-                      <input
-                        type="number" value={feedbackDeficit} min={0} max={500} step={1}
-                        onChange={(e) => setFeedbackDeficit(Number(e.target.value))}
-                        style={{ width: "100%", background: "var(--bg-inset)", border: "1px solid var(--border-base)", borderRadius: 5, color: C.text, fontFamily: "JetBrains Mono", fontSize: 12, padding: "6px 10px" }}
-                      />
-                    </div>
-                    <div>
-                      <div className="uppercase-label" style={{ marginBottom: 4 }}>PREDICTED P90 (MW)</div>
-                      <input
-                        type="text" readOnly value={fmtMW(forecast?.p90_mw)}
-                        style={{ width: "100%", background: "var(--bg-inset)", border: "1px solid var(--border-dim)", borderRadius: 5, color: C.muted, fontFamily: "JetBrains Mono", fontSize: 12, padding: "6px 10px" }}
-                      />
-                    </div>
-                  </div>
+              <div className="apex-card p-5 space-y-3">
+                <div className="flex items-center justify-between">
                   <div>
-                    <div className="uppercase-label" style={{ marginBottom: 4 }}>OPERATOR CONTEXT</div>
+                    <div className="micro-label">P90 CALIBRATION FEEDBACK</div>
+                    <h2 className="text-[16px] font-semibold text-[#e6f0f2]">Record Observed Deficit</h2>
+                  </div>
+                  <span className="font-mono-num text-[11px] text-[#8ba3a7]">
+                    Buffer: {statusInfo?.calibration_samples ?? 0} / 20 ({health?.calibration_active ? "ACTIVE" : "+3% margin"})
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="micro-label mb-1">Observed Deficit (MW)</div>
                     <input
-                      type="text" value={feedbackContext} onChange={(e) => setFeedbackContext(e.target.value)}
-                      placeholder="e.g. Cloud transient cleared after 12 min"
-                      style={{ width: "100%", background: "var(--bg-inset)", border: "1px solid var(--border-base)", borderRadius: 5, color: C.text, fontFamily: "JetBrains Mono", fontSize: 11, padding: "6px 10px" }}
+                      type="number"
+                      value={feedbackDeficit}
+                      onChange={(e) => setFeedbackDeficit(Number(e.target.value))}
+                      className="w-full rounded border border-[#1e3338] bg-[#091113] px-3 py-2 font-mono-num text-sm text-[#e6f0f2]"
                     />
                   </div>
-                  <button
-                    className="btn btn-primary"
-                    onClick={async () => {
-                      try {
-                        const res = await apexApi.postFeedback({
-                          actual_deficit_mw: Number(feedbackDeficit),
-                          pred_p90_mw: Number(forecast?.p90_mw ?? feedbackDeficit),
-                          context: feedbackContext || "operator_calibration",
-                        });
-                        setFeedbackMsg(`Recorded (residual=${res.residual} MW, buffer=${res.buffer_size})`);
-                      } catch (e) {
-                        setFeedbackMsg(`Error: ${e.message}`);
-                      }
-                    }}
-                  >
-                    ✓ SUBMIT CALIBRATION RESIDUAL
-                  </button>
-                  {feedbackMsg && (
-                    <div style={{ background: "var(--green-dim)", border: "1px solid rgba(0,229,160,0.2)", borderRadius: 5, padding: "6px 10px", fontFamily: "JetBrains Mono", fontSize: 10, color: C.green }}>
-                      {feedbackMsg}
-                    </div>
-                  )}
-
-                  <div style={{ background: "rgba(255,184,0,0.06)", border: "1px solid rgba(255,184,0,0.2)", borderRadius: 5, padding: "10px 12px", marginTop: 4 }}>
-                    <div className="uppercase-label" style={{ color: C.amber, marginBottom: 4 }}>SYSTEM SCOPE &amp; LIMITATIONS</div>
-                    <div style={{ fontFamily: "Inter", fontSize: 11, color: C.sub, lineHeight: 1.55 }}>
-                      APEX cuts cost and CO₂ waste during renewable dips, but does not remove diesel backup or expand the 350 MW grid cap. Current telemetry uses simulated SCADA profiles; live plant validation is required before production commissioning.
-                    </div>
+                  <div>
+                    <div className="micro-label mb-1">Predicted P90 (MW)</div>
+                    <input
+                      type="text"
+                      readOnly
+                      value={fmtMW(dispatch?.forecast?.p90_mw)}
+                      className="w-full rounded border border-[#162529] bg-[#091113] px-3 py-2 font-mono-num text-sm text-[#4d666b]"
+                    />
                   </div>
                 </div>
-              </FrameCard>
+                <input
+                  type="text"
+                  value={feedbackContext}
+                  onChange={(e) => setFeedbackContext(e.target.value)}
+                  placeholder="Operator context note..."
+                  className="w-full rounded border border-[#1e3338] bg-[#091113] px-3 py-2 text-xs text-[#e6f0f2]"
+                />
+                <button
+                  onClick={async () => {
+                    try {
+                      const r = await apexApi.postFeedback({
+                        actual_deficit_mw: Number(feedbackDeficit),
+                        pred_p90_mw: Number(dispatch?.forecast?.p90_mw ?? feedbackDeficit),
+                        context: feedbackContext || "operator_calibration",
+                      });
+                      setFeedbackMsg(`Recorded (residual=${r.residual} MW, buffer=${r.buffer_size})`);
+                    } catch (e) {
+                      setFeedbackMsg(`Error: ${e.message}`);
+                    }
+                  }}
+                  className="w-full rounded-md bg-[#2dd4a0] py-2.5 text-xs font-semibold text-[#080f11]"
+                >
+                  Submit Calibration Feedback
+                </button>
+                {feedbackMsg && <div className="text-xs font-mono-num text-[#2dd4a0]">{feedbackMsg}</div>}
+              </div>
             </div>
-          </div>
-        )}
-      </main>
+          )}
+
+          {/* ═══════════════════════════════════════════════════════════════
+              TAB: SYSTEM SETTINGS (Ramp Timer & Scenario Control)
+          ═══════════════════════════════════════════════════════════════ */}
+          {activeTab === "settings" && (
+            <div className="apex-card p-5 space-y-4">
+              <div>
+                <div className="micro-label">SIMULATION &amp; PLANT CONTROLS</div>
+                <h2 className="text-[16px] font-semibold text-[#e6f0f2]">Diesel Ramp Window &amp; Scenario Profile</h2>
+              </div>
+              <div>
+                <div className="flex justify-between text-xs mb-2">
+                  <span className="text-[#8ba3a7]">Elapsed Incident Time (Diesel starts ramping at 3.0 min)</span>
+                  <span className="font-mono-num text-[#f5a623]">{elapsedMin.toFixed(1)} min</span>
+                </div>
+                <input type="range" min={0} max={6} step={0.5} value={elapsedMin} onChange={(e) => setElapsedMin(parseFloat(e.target.value))} className="carbon-slider" />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {SCENARIOS.map((sc) => (
+                  <button
+                    key={sc.id}
+                    onClick={() => switchScenario(sc.id)}
+                    className={`rounded-md border p-3 text-left transition-colors ${
+                      sc.id === scenarioId ? "border-[#2dd4a0] bg-[#2dd4a0]/10" : "border-[#162529] bg-[#091113]"
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-[#e6f0f2]">{sc.label}</div>
+                    <div className="text-[11px] text-[#8ba3a7] mt-0.5">{sc.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </main>
+
+        {/* Bottom Status Footer */}
+        <footer className="flex items-center justify-between border-t border-[#162529] bg-[#091113] px-6 py-2 text-[10px] font-mono-num text-[#4d666b] shrink-0">
+          <span>APEX Decision Engine • Simulated SCADA (live plant data not yet commissioned)</span>
+          <span>
+            Last model sync {now.toLocaleTimeString("en-GB", { hour12: false })} • Latency {dispatch?.latency_ms ? `${Math.round(dispatch.latency_ms)} ms` : "—"}
+          </span>
+        </footer>
+      </div>
     </div>
   );
 }
