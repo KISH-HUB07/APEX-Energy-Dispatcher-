@@ -1,0 +1,27 @@
+# Python cache
+__pycache__/
+*.pyc
+
+# Environment and logs
+.venv/
+venv/
+.env
+logs/
+audit/
+*.jsonl
+
+# Build and dependencies
+node_modules/
+dist/
+build/
+
+# ML models and large data
+models/*.pt
+models/*.joblib
+data/
+
+# OS/IDE specific
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
