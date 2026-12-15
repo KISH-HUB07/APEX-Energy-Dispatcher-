@@ -4,7 +4,7 @@ import {
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, ReferenceLine, Cell, ComposedChart,
 } from "recharts";
-import { apexApi } from "./api";
+import { apexApi, getApiBase, setApiBase } from "./api";
 import { SCENARIOS, generateScadaReading, seedInitialHistory } from "./telemetrySim";
 
 const WINDOW_SIZE   = 36;
@@ -191,6 +191,9 @@ export default function App() {
   const [sensorFaults, setSensorFaults]       = useState({ load: false, renewable: false, grid: false });
   const [humanAckId, setHumanAckId]           = useState(null);
   const [facilityMenuOpen, setFacilityMenuOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen]       = useState(false);
+  const [apiBaseInput, setApiBaseInput]         = useState(() => getApiBase());
+  const [apiSavedMsg, setApiSavedMsg]           = useState("");
 
   const [health, setHealth]         = useState(null);
   const [statusInfo, setStatusInfo] = useState(null);
@@ -431,11 +434,154 @@ export default function App() {
   const sparkData      = useMemo(() => series.slice(-10), [series]);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#080f11] text-[#e6f0f2]">
+    <div className="flex h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#080f11] text-[#e6f0f2]">
       {/* ═══════════════════════════════════════════════════════════════════
-          LEFT SIDEBAR
+          MOBILE NAVIGATION DRAWER (visible < lg)
       ═══════════════════════════════════════════════════════════════════ */}
-      <aside className="flex w-[224px] shrink-0 flex-col justify-between border-r border-[#162529] bg-[#0a1214]">
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative z-10 flex w-[264px] max-w-[82vw] h-full flex-col justify-between border-r border-[#162529] bg-[#0a1214] safe-top safe-bottom overflow-y-auto">
+            <div>
+              <div className="flex items-center justify-between px-4 py-4 border-b border-[#162529]/60">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#2dd4a0] text-[#080f11]">
+                    <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                      <path d="M4 16l6-6 4 4 6-7" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M16 7h4v4" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </div>
+                  <div>
+                    <div className="text-[15px] font-bold tracking-[0.14em] text-[#e6f0f2] leading-tight">APEX</div>
+                    <div className="text-[9px] font-medium tracking-[0.18em] text-[#4d666b]">ENERGY INTELLIGENCE</div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setMobileNavOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="flex h-8 w-8 items-center justify-center rounded-md border border-[#162529] bg-[#0d1719] text-[#8ba3a7] hover:text-[#e6f0f2]"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="px-3 pt-4 pb-3 relative">
+                <div className="micro-label px-1 mb-2">ACTIVE SCENARIO</div>
+                <button
+                  onClick={() => setFacilityMenuOpen((v) => !v)}
+                  className="w-full apex-card px-3 py-2.5 flex items-center justify-between hover:border-[#2dd4a0]/40 transition-colors text-left"
+                >
+                  <div>
+                    <div className="text-[13px] font-semibold text-[#e6f0f2]">Plant Alpha</div>
+                    <div className="text-[11px] text-[#8ba3a7] mt-0.5 truncate">{activeScenario.label}</div>
+                  </div>
+                  <span className="text-[#4d666b] text-sm">›</span>
+                </button>
+
+                {facilityMenuOpen && (
+                  <div className="mt-1.5 rounded-md border border-[#1e3338] bg-[#0d1719] p-1.5 shadow-2xl">
+                    <div className="micro-label px-2 py-1">SCADA SCENARIO</div>
+                    {SCENARIOS.map((sc) => (
+                      <button
+                        key={sc.id}
+                        onClick={() => {
+                          switchScenario(sc.id);
+                          setMobileNavOpen(false);
+                        }}
+                        className={`w-full text-left px-2.5 py-2 rounded text-xs transition-colors ${
+                          sc.id === scenarioId ? "bg-[#2dd4a0]/15 text-[#2dd4a0]" : "text-[#8ba3a7] hover:bg-[#132529]"
+                        }`}
+                      >
+                        <div className="font-medium">{sc.label}</div>
+                        <div className="text-[10px] text-[#4d666b] truncate">{sc.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2">
+                <div className="micro-label px-4 mb-2">OPERATIONS</div>
+                <nav className="flex flex-col gap-0.5">
+                  {TABS.map((t) => {
+                    const isActive = activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => {
+                          setActiveTab(t.id);
+                          setMobileNavOpen(false);
+                        }}
+                        className={`nav-item min-h-[42px] ${isActive ? "active" : ""}`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <NavIcon name={t.icon} className={`w-4 h-4 ${isActive ? "text-[#2dd4a0]" : "text-[#4d666b]"}`} />
+                          <span>{t.label}</span>
+                        </span>
+                        {t.id === "sensors" && faultedCount > 0 && (
+                          <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#ef4444]/20 px-1.5 text-[10px] font-semibold text-[#ef4444]">
+                            {faultedCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            </div>
+
+            <div className="p-3 flex flex-col gap-2.5 border-t border-[#162529]/70">
+              <div className="apex-card px-3 py-2.5">
+                <div className="flex items-center gap-2 text-[11px] text-[#8ba3a7]">
+                  <span className={`h-2 w-2 rounded-full ${health?.model_loaded ? "bg-[#2dd4a0]" : "bg-[#f5a623]"}`} />
+                  <span>{health?.model_loaded ? "LSTM + MILP Online" : "Kalman Fallback"}</span>
+                </div>
+                <div className="font-mono-num text-[11px] font-semibold text-[#2dd4a0] mt-1 pl-4">
+                  {health?.predict_calls ?? 0} predictions
+                </div>
+              </div>
+
+              <button
+                onClick={() => {
+                  setActiveTab("settings");
+                  setMobileNavOpen(false);
+                }}
+                className={`flex items-center gap-2.5 px-2.5 py-2.5 rounded text-[12px] transition-colors ${
+                  activeTab === "settings" ? "bg-[#2dd4a0]/10 text-[#2dd4a0]" : "text-[#8ba3a7] hover:text-[#e6f0f2]"
+                }`}
+              >
+                <NavIcon name="settings" className="w-4 h-4 text-[#4d666b]" />
+                <span>System Settings</span>
+              </button>
+
+              <div className="flex items-center justify-between px-2 pt-1 border-t border-[#162529]/60">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#132529] text-[11px] font-semibold text-[#8ba3a7]">
+                    OP
+                  </div>
+                  <div>
+                    <div className="text-[12px] font-medium text-[#e6f0f2] leading-tight">Plant Operator</div>
+                    <div className="text-[10px] text-[#4d666b]">Simulated SCADA</div>
+                  </div>
+                </div>
+                <span className="h-2 w-2 rounded-full bg-[#2dd4a0]" />
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* ═══════════════════════════════════════════════════════════════════
+          LEFT SIDEBAR (Desktop lg+)
+      ═══════════════════════════════════════════════════════════════════ */}
+      <aside className="hidden lg:flex w-[224px] shrink-0 flex-col justify-between border-r border-[#162529] bg-[#0a1214]">
         <div>
           <div className="flex items-center gap-3 px-4 py-4 border-b border-[#162529]/60">
             <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#2dd4a0] text-[#080f11]">
@@ -544,19 +690,32 @@ export default function App() {
       {/* ═══════════════════════════════════════════════════════════════════
           MAIN WORKSPACE
       ═══════════════════════════════════════════════════════════════════ */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex flex-1 min-w-0 flex-col overflow-hidden">
         {/* Top Bar */}
-        <header className="flex items-center justify-between border-b border-[#162529] bg-[#091113] px-6 py-2.5 shrink-0">
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#2dd4a0]">
+        <header className="flex items-center justify-between border-b border-[#162529] bg-[#091113] px-3 sm:px-6 py-2.5 safe-top shrink-0 gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              className="lg:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#162529] bg-[#0d1719] text-[#e6f0f2] hover:border-[#2dd4a0]/50"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <line x1="3" y1="6" x2="21" y2="6" strokeLinecap="round" />
+                <line x1="3" y1="12" x2="21" y2="12" strokeLinecap="round" />
+                <line x1="3" y1="18" x2="21" y2="18" strokeLinecap="round" />
+              </svg>
+            </button>
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.12em] text-[#2dd4a0] shrink-0">
               <span className="h-2 w-2 rounded-full bg-[#2dd4a0] animate-pulse" />
-              LIVE OPERATIONS
+              <span className="hidden xs:inline">LIVE OPERATIONS</span>
+              <span className="xs:hidden">LIVE</span>
             </span>
-            <span className="text-[12px] text-[#8ba3a7]">Plant Alpha • 350 MW Grid Cap</span>
+            <span className="hidden sm:inline text-[12px] text-[#8ba3a7] truncate">Plant Alpha • 350 MW Grid Cap</span>
+            <span className="sm:hidden text-[11px] text-[#8ba3a7] truncate">Plant Alpha</span>
           </div>
 
-          <div className="flex items-center gap-6">
-            <div className="text-right">
+          <div className="flex items-center gap-3 sm:gap-6 shrink-0">
+            <div className="hidden sm:block text-right">
               <div className="font-mono-num text-[12px] font-medium text-[#e6f0f2]">
                 {Math.round(latest?.irradiance_wm2 ?? 0)} W/m²
               </div>
@@ -565,16 +724,17 @@ export default function App() {
               </div>
             </div>
             <div className="text-right">
-              <div className="font-mono-num text-[13px] font-semibold text-[#e6f0f2]">
+              <div className="font-mono-num text-[12px] sm:text-[13px] font-semibold text-[#e6f0f2]">
                 {now.toLocaleTimeString("en-GB", { hour12: false })}
               </div>
-              <div className="text-[10px] text-[#4d666b] font-mono-num">
+              <div className="hidden sm:block text-[10px] text-[#4d666b] font-mono-num">
                 {now.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase()} • LOCAL
               </div>
             </div>
             <button
               onClick={() => setActiveTab("history")}
-              className="relative flex h-8 w-8 items-center justify-center rounded-md border border-[#162529] bg-[#0d1719] text-[#8ba3a7] hover:text-[#e6f0f2]"
+              aria-label="Open incident history"
+              className="relative flex h-9 w-9 items-center justify-center rounded-md border border-[#162529] bg-[#0d1719] text-[#8ba3a7] hover:text-[#e6f0f2]"
             >
               <NavIcon name="alert" className="w-4 h-4" />
               <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#ef4444] text-[9px] font-bold text-white">
@@ -585,40 +745,42 @@ export default function App() {
         </header>
 
         {/* Sub-header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-2.5 border-b border-[#162529]/50 bg-[#080f11] shrink-0">
-          <span className="text-[12px] text-[#8ba3a7]">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 py-2 sm:py-2.5 border-b border-[#162529]/50 bg-[#080f11] shrink-0">
+          <span className="text-[11px] sm:text-[12px] text-[#8ba3a7] leading-snug">
             15-min ahead dip forecast + millisecond Cost/CO₂ MILP dispatch
           </span>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             {!automated && (
               <div className="flex items-center gap-2">
-                <span className="micro-label">OVERRIDE DEFICIT (MW)</span>
+                <span className="micro-label">OVERRIDE (MW)</span>
                 <input
                   type="number"
+                  inputMode="decimal"
                   placeholder="auto"
                   value={overrideDeficit}
                   onChange={(e) => setOverrideDeficit(e.target.value)}
-                  className="w-20 rounded border border-[#1e3338] bg-[#0d1719] px-2 py-1 font-mono-num text-xs text-[#e6f0f2]"
+                  className="w-20 rounded border border-[#1e3338] bg-[#0d1719] px-2 py-1.5 font-mono-num text-xs text-[#e6f0f2]"
                 />
                 <button
                   onClick={() => poll(false)}
-                  className="rounded bg-[#2dd4a0] px-2.5 py-1 text-[11px] font-semibold text-[#080f11]"
+                  className="rounded bg-[#2dd4a0] px-3 py-1.5 text-[11px] font-semibold text-[#080f11]"
                 >
                   Solve
                 </button>
               </div>
             )}
             <div className="flex items-center gap-2.5">
-              <span className="micro-label">APEX AUTONOMY</span>
+              <span className="micro-label hidden sm:inline">APEX AUTONOMY</span>
               <span className={`text-[12px] font-semibold ${automated ? "text-[#2dd4a0]" : "text-[#f5a623]"}`}>
                 {automated ? "Automated" : "Manual Override"}
               </span>
               <button
                 onClick={() => setAutomated((v) => !v)}
-                className={`relative h-5 w-9 rounded-full transition-colors ${automated ? "bg-[#2dd4a0]/30 border border-[#2dd4a0]" : "bg-[#162529] border border-[#f5a623]"}`}
+                aria-label="Toggle APEX autonomy mode"
+                className={`relative h-6 w-10 rounded-full transition-colors ${automated ? "bg-[#2dd4a0]/30 border border-[#2dd4a0]" : "bg-[#162529] border border-[#f5a623]"}`}
               >
                 <span
-                  className={`absolute top-0.5 h-3.5 w-3.5 rounded-full transition-transform ${
+                  className={`absolute top-0.5 h-4 w-4 rounded-full transition-transform ${
                     automated ? "translate-x-4 bg-[#2dd4a0]" : "translate-x-0.5 bg-[#f5a623]"
                   }`}
                 />
@@ -628,7 +790,7 @@ export default function App() {
         </div>
 
         {/* Scrollable Content */}
-        <main className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-3 sm:py-4 space-y-4">
           {activeTab === "control" && (
             <>
               {/* Human-in-the-Loop Escalation Banner when sensors fail */}
@@ -687,7 +849,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-7">
+                <div className="flex flex-wrap items-center gap-4 sm:gap-7">
                   <div>
                     <div className="micro-label">DIESEL RAMP WINDOW</div>
                     <div className="font-mono-num text-[20px] font-bold text-[#f5a623] leading-tight mt-0.5">
@@ -938,7 +1100,7 @@ export default function App() {
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-4 mb-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
                       <div>
                         <div className="text-[11px] text-[#8ba3a7]">Optimal dispatch cost</div>
                         <div className="font-mono-num text-[24px] font-bold text-[#e6f0f2] mt-0.5">
@@ -1021,9 +1183,9 @@ export default function App() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-4 pb-4 border-b border-[#162529]">
+                    <div className="flex flex-col sm:flex-row items-center gap-4 pb-4 border-b border-[#162529]">
                       <SelectedPlanRing selectedMw={selectedPlanMw} targetMw={forecastDef} />
-                      <div className="flex-1 space-y-2 text-[12px]">
+                      <div className="w-full flex-1 space-y-2 text-[12px]">
                         <div className="flex justify-between">
                           <span className="text-[#8ba3a7]">15m P90 target</span>
                           <span className="font-mono-num font-semibold text-[#e6f0f2]">{fmtMW(forecastDef)} MW</span>
@@ -1124,14 +1286,14 @@ export default function App() {
 
                 <div className="divide-y divide-[#162529]">
                   {incidents.slice(0, 5).map((ev) => (
-                    <div key={ev.id} className="flex items-center justify-between py-2.5 text-[12px]">
-                      <div className="flex items-center gap-4">
-                        <span className="font-mono-num text-[#4d666b]">{ev.ts}</span>
-                        <span className={`h-2 w-2 rounded-full ${ev.tone === "amber" ? "bg-[#f5a623]" : ev.tone === "cyan" ? "bg-[#38bdf8]" : "bg-[#2dd4a0]"}`} />
-                        <span className="text-[#e6f0f2]">{ev.msg}</span>
+                    <div key={ev.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 py-2.5 text-[12px]">
+                      <div className="flex items-start sm:items-center gap-2.5 sm:gap-4 min-w-0">
+                        <span className="font-mono-num text-[#4d666b] shrink-0">{ev.ts}</span>
+                        <span className={`mt-1.5 sm:mt-0 h-2 w-2 shrink-0 rounded-full ${ev.tone === "amber" ? "bg-[#f5a623]" : ev.tone === "cyan" ? "bg-[#38bdf8]" : "bg-[#2dd4a0]"}`} />
+                        <span className="text-[#e6f0f2] break-words">{ev.msg}</span>
                       </div>
                       <span
-                        className={`rounded px-2 py-0.5 font-mono-num text-[10px] font-semibold tracking-wider ${
+                        className={`self-start sm:self-auto shrink-0 rounded px-2 py-0.5 font-mono-num text-[10px] font-semibold tracking-wider ${
                           ev.tone === "amber"
                             ? "bg-[#f5a623]/15 text-[#f5a623] border border-[#f5a623]/30"
                             : ev.tone === "cyan"
@@ -1208,7 +1370,7 @@ export default function App() {
                   <div className="micro-label">SENSOR FAULT INJECTION</div>
                   <h2 className="text-[16px] font-semibold text-[#e6f0f2]">Test Kalman Failover &amp; Human Escalation</h2>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {[
                     { key: "load", label: "Load Sensor" },
                     { key: "renewable", label: "Renewable Sensor" },
@@ -1217,7 +1379,7 @@ export default function App() {
                     <button
                       key={ch.key}
                       onClick={() => setSensorFaults((p) => ({ ...p, [ch.key]: !p[ch.key] }))}
-                      className={`px-3 py-2 rounded-md text-xs font-medium border transition-colors ${
+                      className={`px-3 py-2.5 rounded-md text-xs font-medium border transition-colors ${
                         sensorFaults[ch.key]
                           ? "border-[#ef4444] bg-[#ef4444]/15 text-[#ef4444]"
                           : "border-[#1e3338] bg-[#0a1315] text-[#8ba3a7] hover:text-[#e6f0f2]"
@@ -1229,7 +1391,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
                 {[
                   { label: "Kalman Load", val: `${fmtMW(kState?.load_mw)} MW` },
                   { label: "Kalman Renewable", val: `${fmtMW(kState?.renewable_mw)} MW` },
@@ -1308,28 +1470,30 @@ export default function App() {
                 <div className="apex-card p-5">
                   <div className="micro-label">SELECT β WEIGHT</div>
                   <h2 className="text-[16px] font-semibold text-[#e6f0f2] mb-4">Click any row to apply to live dispatch</h2>
-                  <table className="w-full text-left text-xs font-mono-num">
-                    <thead>
-                      <tr className="border-b border-[#162529] text-[#4d666b]">
-                        <th className="py-2">β</th>
-                        <th>COST/HR</th>
-                        <th>CO₂ t/HR</th>
-                        <th>DIESEL MW</th>
-                        <th>SAVINGS</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#162529]">
-                      {paretoData.map((row) => (
-                        <tr key={row.beta} onClick={() => setBeta(row.beta)} className="cursor-pointer hover:bg-[#2dd4a0]/10">
-                          <td className="py-2.5 text-[#2dd4a0] font-semibold">{row.beta}</td>
-                          <td>{fmtMoney(row.total_cost_hr)}</td>
-                          <td>{fmtNum(row.co2_tonnes_hr, 2)}</td>
-                          <td>{fmtMW(row.diesel_mw)}</td>
-                          <td className="text-[#2dd4a0]">{fmtNum(row.savings_pct, 1)}%</td>
+                  <div className="overflow-x-auto -mx-1 px-1">
+                    <table className="w-full min-w-[360px] text-left text-xs font-mono-num">
+                      <thead>
+                        <tr className="border-b border-[#162529] text-[#4d666b]">
+                          <th className="py-2">β</th>
+                          <th>COST/HR</th>
+                          <th>CO₂ t/HR</th>
+                          <th>DIESEL MW</th>
+                          <th>SAVINGS</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-[#162529]">
+                        {paretoData.map((row) => (
+                          <tr key={row.beta} onClick={() => setBeta(row.beta)} className="cursor-pointer hover:bg-[#2dd4a0]/10">
+                            <td className="py-2.5 text-[#2dd4a0] font-semibold">{row.beta}</td>
+                            <td>{fmtMoney(row.total_cost_hr)}</td>
+                            <td>{fmtNum(row.co2_tonnes_hr, 2)}</td>
+                            <td>{fmtMW(row.diesel_mw)}</td>
+                            <td className="text-[#2dd4a0]">{fmtNum(row.savings_pct, 1)}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1343,8 +1507,8 @@ export default function App() {
               <div className="apex-card p-5">
                 <div className="micro-label">AUDIT TRAIL</div>
                 <h2 className="text-[16px] font-semibold text-[#e6f0f2] mb-4">Recent MILP Decisions</h2>
-                <div className="max-h-[340px] overflow-y-auto">
-                  <table className="w-full text-left text-xs font-mono-num">
+                <div className="max-h-[340px] overflow-auto">
+                  <table className="w-full min-w-[380px] text-left text-xs font-mono-num">
                     <thead>
                       <tr className="border-b border-[#162529] text-[#4d666b]">
                         <th className="py-2">TIME</th>
@@ -1432,43 +1596,119 @@ export default function App() {
               TAB: SYSTEM SETTINGS (Ramp Timer & Scenario Control)
           ═══════════════════════════════════════════════════════════════ */}
           {activeTab === "settings" && (
-            <div className="apex-card p-5 space-y-4">
-              <div>
-                <div className="micro-label">SIMULATION &amp; PLANT CONTROLS</div>
-                <h2 className="text-[16px] font-semibold text-[#e6f0f2]">Diesel Ramp Window &amp; Scenario Profile</h2>
-              </div>
-              <div>
-                <div className="flex justify-between text-xs mb-2">
-                  <span className="text-[#8ba3a7]">Elapsed Incident Time (Diesel starts ramping at 3.0 min)</span>
-                  <span className="font-mono-num text-[#f5a623]">{elapsedMin.toFixed(1)} min</span>
+            <div className="space-y-4">
+              <div className="apex-card p-5 space-y-4">
+                <div>
+                  <div className="micro-label">SIMULATION &amp; PLANT CONTROLS</div>
+                  <h2 className="text-[16px] font-semibold text-[#e6f0f2]">Diesel Ramp Window &amp; Scenario Profile</h2>
                 </div>
-                <input type="range" min={0} max={6} step={0.5} value={elapsedMin} onChange={(e) => setElapsedMin(parseFloat(e.target.value))} className="carbon-slider" />
+                <div>
+                  <div className="flex justify-between text-xs mb-2">
+                    <span className="text-[#8ba3a7]">Elapsed Incident Time (Diesel starts ramping at 3.0 min)</span>
+                    <span className="font-mono-num text-[#f5a623]">{elapsedMin.toFixed(1)} min</span>
+                  </div>
+                  <input type="range" min={0} max={6} step={0.5} value={elapsedMin} onChange={(e) => setElapsedMin(parseFloat(e.target.value))} className="carbon-slider" />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {SCENARIOS.map((sc) => (
+                    <button
+                      key={sc.id}
+                      onClick={() => switchScenario(sc.id)}
+                      className={`rounded-md border p-3 text-left transition-colors ${
+                        sc.id === scenarioId ? "border-[#2dd4a0] bg-[#2dd4a0]/10" : "border-[#162529] bg-[#091113]"
+                      }`}
+                    >
+                      <div className="text-xs font-semibold text-[#e6f0f2]">{sc.label}</div>
+                      <div className="text-[11px] text-[#8ba3a7] mt-0.5">{sc.desc}</div>
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {SCENARIOS.map((sc) => (
+
+              <div className="apex-card p-5 space-y-3">
+                <div>
+                  <div className="micro-label">BACKEND API ENDPOINT (MOBILE / LAN)</div>
+                  <h2 className="text-[16px] font-semibold text-[#e6f0f2]">FastAPI Server Connection</h2>
+                  <p className="text-[11px] text-[#8ba3a7] mt-1">
+                    Android Emulator uses <span className="font-mono-num text-[#2dd4a0]">http://10.0.2.2:8000</span>. Physical Android devices on Wi-Fi should use your PC LAN IP (e.g., <span className="font-mono-num text-[#e6f0f2]">http://192.168.1.10:8000</span>) or hosted HTTPS URL.
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    value={apiBaseInput}
+                    onChange={(e) => setApiBaseInput(e.target.value)}
+                    placeholder="http://10.0.2.2:8000 or /api"
+                    className="flex-1 rounded border border-[#1e3338] bg-[#091113] px-3 py-2 font-mono-num text-xs text-[#e6f0f2]"
+                  />
                   <button
-                    key={sc.id}
-                    onClick={() => switchScenario(sc.id)}
-                    className={`rounded-md border p-3 text-left transition-colors ${
-                      sc.id === scenarioId ? "border-[#2dd4a0] bg-[#2dd4a0]/10" : "border-[#162529] bg-[#091113]"
-                    }`}
+                    onClick={() => {
+                      setApiBase(apiBaseInput);
+                      setApiSavedMsg(`Saved: ${getApiBase()}`);
+                      poll(false);
+                    }}
+                    className="rounded-md bg-[#2dd4a0] px-4 py-2 text-xs font-semibold text-[#080f11]"
                   >
-                    <div className="text-xs font-semibold text-[#e6f0f2]">{sc.label}</div>
-                    <div className="text-[11px] text-[#8ba3a7] mt-0.5">{sc.desc}</div>
+                    Save &amp; Reconnect
                   </button>
-                ))}
+                  <button
+                    onClick={() => {
+                      setApiBase("");
+                      const def = getApiBase();
+                      setApiBaseInput(def);
+                      setApiSavedMsg(`Reset to default: ${def}`);
+                      poll(false);
+                    }}
+                    className="rounded-md border border-[#1e3338] bg-[#091113] px-3 py-2 text-xs text-[#8ba3a7] hover:text-[#e6f0f2]"
+                  >
+                    Reset
+                  </button>
+                </div>
+                {apiSavedMsg && <div className="text-xs font-mono-num text-[#2dd4a0]">{apiSavedMsg}</div>}
               </div>
             </div>
           )}
         </main>
 
-        {/* Bottom Status Footer */}
-        <footer className="flex items-center justify-between border-t border-[#162529] bg-[#091113] px-6 py-2 text-[10px] font-mono-num text-[#4d666b] shrink-0">
+        {/* Bottom Status Footer (Desktop / Tablet) */}
+        <footer className="hidden sm:flex items-center justify-between border-t border-[#162529] bg-[#091113] px-6 py-2 text-[10px] font-mono-num text-[#4d666b] shrink-0">
           <span>APEX Decision Engine • Simulated SCADA (live plant data not yet commissioned)</span>
           <span>
             Last model sync {now.toLocaleTimeString("en-GB", { hour12: false })} • Latency {dispatch?.latency_ms ? `${Math.round(dispatch.latency_ms)} ms` : "—"}
           </span>
         </footer>
+
+        {/* Mobile Bottom Navigation Bar (< lg) */}
+        <nav className="lg:hidden flex items-center justify-around border-t border-[#162529] bg-[#0a1214] px-1 pt-1.5 pb-1.5 safe-bottom shrink-0">
+          {TABS.map((t) => {
+            const isActive = activeTab === t.id;
+            const shortLabel = t.id === "control" ? "Control" : t.id === "load" ? "Load" : t.id === "sensors" ? "Sensors" : t.id === "esg" ? "ESG" : "History";
+            return (
+              <button
+                key={t.id}
+                onClick={() => setActiveTab(t.id)}
+                className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 py-1 rounded-md transition-colors ${
+                  isActive ? "text-[#2dd4a0]" : "text-[#8ba3a7]"
+                }`}
+              >
+                <NavIcon name={t.icon} className="w-4 h-4" />
+                <span className="text-[10px] font-medium leading-tight">{shortLabel}</span>
+                {t.id === "sensors" && faultedCount > 0 && (
+                  <span className="absolute top-0.5 right-3 h-2 w-2 rounded-full bg-[#ef4444]" />
+                )}
+              </button>
+            );
+          })}
+          <button
+            onClick={() => setActiveTab("settings")}
+            className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 rounded-md transition-colors ${
+              activeTab === "settings" ? "text-[#2dd4a0]" : "text-[#8ba3a7]"
+            }`}
+          >
+            <NavIcon name="settings" className="w-4 h-4" />
+            <span className="text-[10px] font-medium leading-tight">Settings</span>
+          </button>
+        </nav>
       </div>
     </div>
   );

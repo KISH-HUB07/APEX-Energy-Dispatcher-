@@ -1,0 +1,12 @@
+{
+  "appId": "com.apex.energydispatcher",
+  "appName": "APEX Energy",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "backgroundColor": "#080f11"
+  }
+}

@@ -1,7 +1,37 @@
-const API_BASE = import.meta.env.VITE_API_BASE || "/api";
+const STORAGE_KEY = "apex_api_base";
+
+export function isNativeMobile() {
+  return Boolean(typeof window !== "undefined" && window.Capacitor?.isNativePlatform?.());
+}
+
+export function getApiBase() {
+  if (typeof window !== "undefined") {
+    const saved = window.localStorage.getItem(STORAGE_KEY)?.trim();
+    if (saved) return saved.replace(/\/+$/, "");
+  }
+  if (import.meta.env.VITE_API_BASE) {
+    return import.meta.env.VITE_API_BASE.replace(/\/+$/, "");
+  }
+  // In Capacitor Android, "/api" hits local assets; default to Android Emulator host loopback
+  if (isNativeMobile()) {
+    return "http://10.0.2.2:8000";
+  }
+  return "/api";
+}
+
+export function setApiBase(url) {
+  if (typeof window === "undefined") return;
+  const cleaned = (url || "").trim().replace(/\/+$/, "");
+  if (cleaned) {
+    window.localStorage.setItem(STORAGE_KEY, cleaned);
+  } else {
+    window.localStorage.removeItem(STORAGE_KEY);
+  }
+}
 
 async function request(path, options = {}) {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const base = getApiBase();
+  const res = await fetch(`${base}${path}`, {
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
   });
